@@ -97,7 +97,7 @@ still needs a clause in the sentence is a word with two meanings, and section 10
 | volume | One mounted filesystem addressed by `store.h` (`/flash`, `/sdcard`). The **medium** is the storage, the **filesystem** is LittleFS or FAT, and the **store** is the port interface. | [storage](storage.md) |
 | tree | The declared directories and files a boot creates. A "declared directory" is one the tree names. | `src/card/cardinit.c` |
 | seed | Four things, never one: a **prompt seed** (`seeds/prompt/*.md`, embedded and written when absent), `REC_SEED` (a fold that keeps the session open), a directory **seeded** at mount, and the **memory seed** — what the next prompt's memory starts from, reported by the reading `memory.seed`. Say which. | `seeds/README.md`, [storage](storage.md) |
-| receipt | The path a `knot` answer was filed at in `inbox/`. The file must outlive the receipt. | `tester/l1/inbox.py` |
+| receipt | The path a `knot` answer was filed at in `inbox/`. The file must outlive the receipt. | — |
 | page cache | The 8 pages of 512 B in front of the journal. | `include/knot/config.h` |
 | offset | A byte position in the journal. A turn's identity on the volume is its offset. | [storage](storage.md) |
 
@@ -171,20 +171,11 @@ still needs a clause in the sentence is a word with two meanings, and section 10
 | format | FAT-format the TF card and recreate its tree. Internal flash is untouched. | [storage](storage.md) |
 | init | Create what is absent at mount, and nothing else. Never destructive. | `src/card/cardinit.c` |
 
-## 9. The tester
+## 9. Host fixtures
 
 | Term | Meaning | Owner |
 | --- | --- | --- |
-| level | L0, L1 or L2: what a test asks about, and the directory it lives in. | `tester/README.md` |
-| instrument | An L1 script that asks and records. It judges nothing. | `tester/README.md` |
-| bank | A question file: `objective`, `ends`, then questions only. | `tester/l2/bank/` |
-| run | One execution of a bank or a plan, leaving a run directory. | `tester/lib/` |
-| run record | What a run leaves: the report and the wire capture. Not a journal record. | `tester/README.md` |
-| report | The machine-readable account of one run. | `tester/l2/report.py` |
-| finding | One thing worth reading, recorded rather than retried. | `tester/README.md` |
 | fixture | A model response replayed on the host (`KNOT_FIXTURE`). | [the core README](../README.md) |
-| trace | The board's own log lines, read before any conclusion. | `tester/README.md` |
-| `objective`, `ends` | The two headers a bank opens with: what the run is meant to establish, and when it is over. | `tester/l2/bank/tools.txt` |
 
 ## 10. Words that carry two meanings
 

@@ -23,8 +23,8 @@ is what the board's parser has to survive.
 subject, and a prompt is only worth checking byte for byte if the bytes survive.
 
 `--mode` is the other half of that: a turn that ends badly has to end visibly,
-and `tester/l1/stub.py` drives all four modes against the board so "a stalled
-stream is not an answer" is a test rather than a claim.
+and the board's stub scenarios drive all four modes so "a stalled stream is not
+an answer" is a test rather than a claim.
 """
 
 import argparse

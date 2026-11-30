@@ -95,10 +95,10 @@ typedef struct {
 #define RING_ATTACK_SAMPLES (KNOT_AUDIO_RATE / 1000u * 3u)
 #define RING_RELEASE_SAMPLES (KNOT_AUDIO_RATE / 1000u * 35u)
 
-/* The five ringtones, one event each. The notes were composed beside
- * `tester/audio/gen_rings.py`, so the WAVs a person previews and the tunes the
- * board makes out of its own sine table are the same melodies; the board's
- * version has no overtones, which is the price of no file to read. */
+/* The five ringtones, one event each. The notes were composed beside the ring
+ * WAVs, so the WAVs a person previews and the tunes the board makes out of its
+ * own sine table are the same melodies; the board's version has no overtones,
+ * which is the price of no file to read. */
 static const ring_note_t RING_ALARM[] = {
     { 880, 180 }, { 0, 70 }, { 880, 180 }, { 0, 70 }, { 880, 180 }, { 0, 260 },
     { 880, 180 }, { 0, 70 }, { 880, 180 }, { 0, 70 }, { 880, 180 }, { 0, 260 },

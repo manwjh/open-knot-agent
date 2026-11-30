@@ -1,6 +1,6 @@
 """The library's own suite. No board, no cable, no pyserial.
 
-    python3 tester/l0/link_test.py
+    python3 knot-core/tests/python/link_test.py
 
 What is proved here is the half that would otherwise be re-proved by hand every
 time a board is plugged in: that a row survives the round trip, that the limits

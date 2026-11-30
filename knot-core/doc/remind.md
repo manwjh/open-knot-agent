@@ -55,9 +55,9 @@ The words in `text`, when there are any, are said once the tune has rung, never 
 reminder with no `text` is the tune alone. The ring defaults to `remind`; a name outside the five
 is refused at `add` rather than found missing at the hour.
 
-The melodies are the same ones `tester/audio/gen_rings.py` synthesises as WAVs, so the preview a
-person hears and the tune the board makes agree; the board's version has no overtones, which is
-the price of no file to read.
+The melodies are the same ones the ring WAVs carry, so the preview a person
+hears and the tune the board makes agree; the board's version has no overtones,
+which is the price of no file to read.
 
 ## 3. The hour a person reads is the hour that fires
 
