@@ -27,3 +27,14 @@ the private `xknot-eco-hardware` tree.
 The `v0.6.0` tag and commit in the source repository remain the reference point
 for the import; this file records the boundary so a future sync can diff against
 it.
+
+## Post-export fixes
+
+These landed in this repository after the export and are not in `137edc4`:
+
+- `boards/k10/main/web.c`: an uploaded image is now stored by a short-lived
+  worker with an internal stack. The `/api/image` route used to call LittleFS
+  from the HTTP task, whose stack is PSRAM on this board; the first flash
+  operation tripped ESP-IDF's `esp_task_stack_is_sane_cache_disabled` assert and
+  panicked. The fix keeps the HTTP task on the socket and gives the write to the
+  worker. It is a candidate for the next upstream commit.

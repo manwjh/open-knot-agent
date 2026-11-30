@@ -268,6 +268,7 @@ CONFIG_KNOT_WEB=y          # the HTTP face and the page
 | `GET /api/state` | `version` and `busy`: what the first paint needs before its first read |
 | `GET /api/rows?since=N` | the frames the board emitted after N, as the link's own JSON |
 | `POST /api/ask` | the question, as text; 202 when it is queued, 409 while one waits |
+| `POST /api/image` | one JPEG for the next question, body as received; 202 accepted, 400 when it is not a JPEG or does not arrive whole |
 | `POST /api/translate/say` | one typed sentence for the translate page, as text; 202 when it is queued, 409 while one is in flight or the page is not up |
 | `POST /api/cancel` | the stop the `cancel` frame is |
 
@@ -278,6 +279,11 @@ question goes through `knot_session_ask`. The ring, the cursor and the question
 queue live in `knot-core/src/web/`, so a second board with a page writes glue
 rather than a second implementation. The ring and the HTTP task's stack are in
 PSRAM; internal RAM is the loop's stack and the TLS handshake.
+
+An uploaded image is stored by a short-lived worker on an internal stack. The
+HTTP task cannot do it: LittleFS writes disable the flash cache, and ESP-IDF
+refuses a flash operation from a PSRAM stack. The worker exists only while the
+body arrives, so its 6 KiB is not part of a turn's margin.
 
 One turn at a time is the board's rule and the page's: the composer closes while
 an answer streams, and a second page sees the same turn rather than a copy of it.

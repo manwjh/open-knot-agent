@@ -29,6 +29,11 @@
 #include "esp_heap_caps.h"
 #include "esp_http_server.h"
 
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -582,50 +587,197 @@ static bool asked_with_image(httpd_req_t *req)
 }
 
 /* The upload is written as it arrives. Two bytes of JPEG magic are held back
- * so a file that is not a JPEG never touches the volume, and the rest is pulled
- * straight into the file so 128 KiB never sits on this task's stack. */
+ * so a file that is not a JPEG never touches the volume, and the body is pulled
+ * a chunk at a time so 128 KiB never sits on one task's stack.
+ *
+ * The write runs on a short-lived worker whose stack is internal RAM. This is
+ * not a preference: `httpd` runs on a PSRAM stack here (the internal heap is a
+ * turn's handshake), and LittleFS over SPIFLASH disables the cache while it
+ * writes. A flash write from a PSRAM stack trips ESP-IDF's own check and
+ * panics - `esp_task_stack_is_sane_cache_disabled` - so the HTTP task reads
+ * the socket and the worker owns the medium. The worker exists only for the
+ * upload, so its 6 KiB is not part of a turn's margin. */
+#define UPLOAD_CHUNK 4096u
+#define UPLOAD_STACK 6144u
+
 typedef struct {
-    httpd_req_t *req;
-    int left;
-    unsigned char pre[2];
-    uint8_t pren;
-    bool bad;
-} upload_t;
+    uint8_t *buf;
+    size_t len;             /* zero is the end marker */
+} upload_chunk_t;
 
-static size_t upload_pull(void *user, char *out, size_t cap)
+typedef struct {
+    QueueHandle_t q;
+    SemaphoreHandle_t done;
+    TaskHandle_t task;
+    const char *path;
+    size_t wrote;
+    int rc;                 /* 0 while the file is good, -1 after a write failed */
+} upload_job_t;
+
+static SemaphoreHandle_t s_upload_lock;
+
+static void upload_worker(void *arg)
 {
-    upload_t *u = user;
-    size_t n = 0;
+    upload_job_t *job = arg;
+    bool opened = false;
 
-    if (u->pren && cap > 0) {
-        size_t take = u->pren < cap ? u->pren : cap;
+    /* The directory and the file are the medium's, so they are made here, on
+     * this task's internal stack: the HTTP task's stack is PSRAM, and a
+     * LittleFS call from it trips the flash-cache check before it writes a
+     * byte. */
+    if (!knot_file_mkdir("vision"))
+        job->rc = -1;
 
-        memcpy(out, u->pre, take);
-        u->pren = (uint8_t)(u->pren - take);
-        if (u->pren)
-            memmove(u->pre, u->pre + take, u->pren);
-        n = take;
-    }
+    for (;;) {
+        upload_chunk_t chunk;
 
-    while (n < cap && u->left > 0 && !u->bad) {
-        int want = u->left;
-
-        if ((size_t)want > cap - n)
-            want = (int)(cap - n);
-
-        int got = httpd_req_recv(u->req, out + n, want);
-
-        if (got == HTTPD_SOCK_ERR_TIMEOUT)
-            continue;
-        if (got <= 0) {
-            u->bad = true;
+        if (xQueueReceive(job->q, &chunk, portMAX_DELAY) != pdTRUE) {
+            job->rc = -1;
             break;
         }
-        u->left -= got;
-        n += (size_t)got;
+        if (chunk.len == 0) {
+            free(chunk.buf);
+            break;
+        }
+        if (!opened) {
+            if (knot_file_write(job->path, "", 0) < 0)
+                job->rc = -1;
+            opened = true;
+        }
+        if (job->rc == 0) {
+            long n = knot_file_append(job->path, chunk.buf, chunk.len);
+
+            if (n != (long)chunk.len)
+                job->rc = -1;
+            else
+                job->wrote += chunk.len;
+        }
+        free(chunk.buf);
     }
 
-    return n;
+    if (job->rc != 0)
+        (void)knot_file_remove(job->path);
+
+    xSemaphoreGive(job->done);
+    vTaskDelete(NULL);
+}
+
+static bool upload_send(upload_job_t *job, uint8_t *buf, size_t len)
+{
+    upload_chunk_t chunk = { buf, len };
+
+    return xQueueSend(job->q, &chunk, pdMS_TO_TICKS(10000)) == pdTRUE;
+}
+
+/* Drain a body this handler will not store, so a keep-alive connection is not
+ * left with half a request on it. */
+static void upload_drain(httpd_req_t *req, int left)
+{
+    char dump[256];
+
+    while (left > 0) {
+        int want = left < (int)sizeof dump ? left : (int)sizeof dump;
+        int n = httpd_req_recv(req, dump, want);
+
+        if (n == HTTPD_SOCK_ERR_TIMEOUT)
+            continue;
+        if (n <= 0)
+            break;
+        left -= n;
+    }
+}
+
+/* Store one JPEG body on the volume, off the HTTP task's PSRAM stack. */
+static esp_err_t upload_store(httpd_req_t *req, int total,
+                              const unsigned char magic[2])
+{
+    upload_job_t *job = calloc(1, sizeof *job);
+    bool bad = false;
+
+    if (!job)
+        return fail(req, "500 Internal Server Error", "the board has no room for the upload");
+
+    job->path = KNOT_VISION_INBOX;
+    job->q = xQueueCreate(2, sizeof(upload_chunk_t));
+    job->done = xSemaphoreCreateBinary();
+
+    if (!job->q || !job->done ||
+        xTaskCreate(upload_worker, "knot-upload", UPLOAD_STACK, job, 5,
+                    &job->task) != pdPASS) {
+        if (job->q)
+            vQueueDelete(job->q);
+        if (job->done)
+            vSemaphoreDelete(job->done);
+        free(job);
+        return fail(req, "503 Service Unavailable", "the board has no room for the upload worker");
+    }
+
+    uint8_t *pre = malloc(2);
+
+    if (pre) {
+        pre[0] = magic[0];
+        pre[1] = magic[1];
+        if (!upload_send(job, pre, 2)) {
+            free(pre);
+            bad = true;
+        }
+    } else {
+        bad = true;
+    }
+
+    int left = total - 2;
+
+    while (left > 0 && !bad) {
+        int want = left < (int)UPLOAD_CHUNK ? left : (int)UPLOAD_CHUNK;
+        uint8_t *buf = heap_caps_malloc((size_t)want, MALLOC_CAP_SPIRAM);
+
+        if (!buf)
+            buf = heap_caps_malloc((size_t)want, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+        if (!buf) {
+            bad = true;
+            break;
+        }
+
+        int got = httpd_req_recv(req, (char *)buf, want);
+
+        if (got == HTTPD_SOCK_ERR_TIMEOUT) {
+            free(buf);
+            continue;
+        }
+        if (got <= 0) {
+            free(buf);
+            bad = true;
+            break;
+        }
+
+        if (!upload_send(job, buf, (size_t)got)) {
+            free(buf);
+            bad = true;
+            break;
+        }
+        left -= got;
+    }
+
+    (void)upload_send(job, NULL, 0);
+
+    if (xSemaphoreTake(job->done, pdMS_TO_TICKS(30000)) != pdTRUE) {
+        vTaskDelete(job->task);
+        bad = true;
+    }
+
+    bool ok = !bad && job->rc == 0 && job->wrote == (size_t)total;
+
+    vQueueDelete(job->q);
+    vSemaphoreDelete(job->done);
+    free(job);
+
+    if (ok)
+        return accepted(req);
+
+    if (bad)
+        return fail(req, "400 Bad Request", "the image did not arrive whole");
+
+    return fail(req, "500 Internal Server Error", "the image did not reach the volume");
 }
 
 static esp_err_t image_post(httpd_req_t *req)
@@ -668,25 +820,18 @@ static esp_err_t image_post(httpd_req_t *req)
         return fail(req, "400 Bad Request", "the upload is not a JPEG");
     }
 
-    if (!knot_file_mkdir("vision"))
-        return fail(req, "500 Internal Server Error", "the volume has no vision directory");
+    if (!s_upload_lock)
+        return fail(req, "503 Service Unavailable", "this board has no upload lock");
 
-    upload_t up = {
-        .req = req,
-        .left = total - 2,
-        .pre = { magic[0], magic[1] },
-        .pren = 2,
-        .bad = false,
-    };
-
-    long wrote = knot_file_write_stream(KNOT_VISION_INBOX, upload_pull, &up);
-
-    if (up.bad || wrote != total) {
-        (void)knot_file_remove(KNOT_VISION_INBOX);
-        return fail(req, "400 Bad Request", "the image did not arrive whole");
+    if (xSemaphoreTake(s_upload_lock, 0) != pdTRUE) {
+        upload_drain(req, total - 2);
+        return fail(req, "409 Conflict", "an upload is already open");
     }
 
-    return accepted(req);
+    esp_err_t out = upload_store(req, total, magic);
+
+    xSemaphoreGive(s_upload_lock);
+    return out;
 }
 
 static esp_err_t ask_post(httpd_req_t *req)
@@ -767,6 +912,11 @@ static esp_err_t web_start(void)
             knot_log(KNOT_LOG_ERROR, "web: no HTTP task");
             return -1;
         }
+    }
+
+    s_upload_lock = xSemaphoreCreateMutex();
+    if (!s_upload_lock) {
+        knot_log(KNOT_LOG_WARN, "web: no upload lock; image uploads will be refused");
     }
 
     static const httpd_uri_t uris[] = {
