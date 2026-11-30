@@ -1,0 +1,72 @@
+# The BLE provisioning image: a SEPARATE firmware from the agent's.
+#
+# The agent image (sdkconfig.defaults) keeps CONFIG_BT_ENABLED=n so the BLE
+# controller's ~40 KB of static internal RAM never lands in its boot. This file
+# is the provisioning image's overrides: Bluetooth on, NimBLE host, no Bluedroid,
+# and the board's BLE provisioning boot.
+#
+# Build it beside the agent image with a separate build directory AND a
+# separate sdkconfig, e.g.:
+#   idf.py -B build-ble -D SDKCONFIG=sdkconfig.ble \
+#          -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.ble" build
+# The two images then flash to different app partitions (see doc/provisioning.md).
+
+CONFIG_BT_ENABLED=y
+CONFIG_BT_CONTROLLER_ENABLED=y
+CONFIG_BT_NIMBLE_ENABLED=y
+CONFIG_BT_BLUEDROID_ENABLED=n
+# The provisioning boot only advertises (BLE peripheral), never scans or
+# connects, so the controller can run BLE-only.
+CONFIG_BTDM_CTRL_MODE_BLE_ONLY=y
+CONFIG_BTDM_CTRL_MODE_BR_EDR_ONLY=n
+CONFIG_BTDM_CTRL_MODE_BTDM=n
+
+# Provisioning is a peripheral advertising one service: the observer, central
+# and broadcaster roles are not needed and cost a little less when off.
+CONFIG_BT_NIMBLE_ROLE_PERIPHERAL=y
+CONFIG_BT_NIMBLE_ROLE_CENTRAL=n
+CONFIG_BT_NIMBLE_ROLE_OBSERVER=n
+CONFIG_BT_NIMBLE_ROLE_BROADCASTER=n
+
+# The official `wifi_provisioning` component's BLE scheme speaks protocomm over
+# NimBLE. Security 1 (X25519 + AES-CTR + proof of possession) needs protocomm's
+# security1 and mbedtls's Curve25519; both are off by default.
+CONFIG_ESP_PROTOCOMM_SUPPORT_SECURITY_VERSION_1=y
+CONFIG_MBEDTLS_ECP_DP_CURVE25519_ENABLED=y
+
+# The board's BLE provisioning boot.
+CONFIG_KNOT_BLE_PROV=y
+
+# The provisioning image is a LEAN boot that does one of two jobs, chosen by the
+# intent mailbox the agent's settings card wrote: advertise a GATT service and
+# take the Wi-Fi credentials (long A), or hand the TF card to a PC as a disk
+# (long B). None of the agent's heavy modules are needed for either - no camera,
+# no ThorVG canvas, no speech, no web UI, no setup hotspot. Turning them off
+# here (a) keeps the image small and (b) keeps their early static initialisation
+# out of this boot, so the only new residents are the BLE controller and the USB
+# mass-storage driver.
+#
+# The SD card and the USB drive ARE here: they are the disk half of the
+# maintenance image.
+#
+# The panel STAYS on: it is the only feedback a person has that the board left
+# the agent. Without it, entering provisioning reads as a black screen. `main.c`
+# shows "BLE pairing" or the USB drive card on it. (ThorVG canvas stays off; the
+# built-in raster covers those lines.)
+CONFIG_KNOT_DISPLAY=y
+CONFIG_KNOT_CANVAS_THORVG=n
+CONFIG_KNOT_MIC=n
+CONFIG_KNOT_SPEAKER=n
+CONFIG_KNOT_SPEECH=n
+CONFIG_KNOT_CAMERA=n
+CONFIG_KNOT_USB_STORAGE=y
+CONFIG_KNOT_SD=y
+CONFIG_KNOT_WEB=n
+CONFIG_KNOT_VIEW_SETUP=n
+CONFIG_KNOT_WIFI_AP=n
+
+# The USB drive's class, without the component's storage layer: the medium here
+# is the card's raw sectors, not a partition or an SD volume the wrapper would
+# recognise.
+CONFIG_TINYUSB_MSC_ENABLED=y
+CONFIG_TINYUSB_MSC_BUFSIZE=4096

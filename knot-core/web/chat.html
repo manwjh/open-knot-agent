@@ -1,0 +1,2873 @@
+<!doctype html>
+<!--
+  The chat page the board serves. Nothing here is fetched from anywhere: the only
+  network in reach is the board, and a phone on the same Wi-Fi opens this file
+  from the board's own flash. No build, no framework, no host program.
+
+  The transport is plain HTTP polling. `/api/rows?since=N` returns the frames the
+  board emitted after N - the same `state`, `delta`, `drop`, `say` and `err` rows
+  the cable carries - so this page is a reader of the link protocol, not of a
+  second one. `/api/app` is which page the glass is on. The agent page is this
+  chat. Translate and meeting draw the lines those apps are keeping, and a
+  question is refused there because a question is a turn. The meeting's face
+  has its own pause and resume control; leaving the face is what stops the
+  meeting. Everything the board
+  says is drawn as text, never as markup: the answer is a model's, and a model
+  that writes a tag is not a page that runs it.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f7f5ef" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#131211" media="(prefers-color-scheme: dark)">
+<title>XKnot</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --serif: Georgia, "Iowan Old Style", "Times New Roman", "Songti SC",
+             "STSong", "SimSun", serif;
+    --bg: #f7f5ef;
+    --bg-elev: #fdfcf8;
+    --surface: #edeae1;
+    --ink: #1c1a16;
+    --muted: #6d695d;
+    --line: #e3dfd2;
+    --accent: #157f5b;
+    --accent-deep: #0e6244;
+    --mine: #e7efe8;
+    --alarm: #b3261e;
+    --typed: #9c5a00;
+    --idle: #b9b4a6;
+    --radius: 14px;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #131211;
+      --bg-elev: #1a1916;
+      --surface: #201f1a;
+      --ink: #ece9df;
+      --muted: #98948a;
+      --line: #2d2b24;
+      --accent: #63d4a4;
+      --accent-deep: #8fe6c2;
+      --mine: #18241d;
+      --alarm: #ff8a80;
+      --typed: #f0b429;
+      --idle: #56534b;
+    }
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body { height: 100%; }
+
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 16px/1.7 ui-sans-serif, -apple-system, "Segoe UI", "PingFang SC",
+          "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    overscroll-behavior: none;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  header {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: calc(12px + env(safe-area-inset-top)) 22px 12px;
+    border-bottom: 1px solid var(--line);
+    background: var(--bg);
+  }
+
+  .mark {
+    font-family: var(--serif);
+    font-weight: 600;
+    font-size: 19px;
+    letter-spacing: .01em;
+    line-height: 1;
+  }
+
+  .mark .x { color: var(--accent); }
+
+  .logbtn {
+    margin-left: auto;
+    height: auto;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    color: var(--muted);
+    font-size: 14px;
+    font-weight: 400;
+    cursor: pointer;
+    letter-spacing: .02em;
+  }
+
+  .logbtn:hover, .logbtn[aria-pressed="true"] { color: var(--accent); }
+
+  .logbtn[hidden] { display: none; }
+
+  .gear {
+    margin-left: 12px;
+    color: var(--muted);
+    text-decoration: none;
+    font-size: 13px;
+    letter-spacing: .03em;
+  }
+
+  .gear:hover { color: var(--ink); }
+
+  .apps { display: flex; gap: 6px; }
+
+  .apps button {
+    height: 28px;
+    min-width: 0;
+    padding: 0 11px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 500;
+    letter-spacing: .01em;
+  }
+
+  .apps button.on {
+    background: var(--accent);
+    color: #fff;
+    border-color: transparent;
+  }
+
+  .apps button.wait { opacity: .55; }
+
+  .where {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--muted);
+    font: 12px/1.6 ui-monospace, "SF Mono", Menlo, monospace;
+  }
+
+  .dot {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--idle);
+    position: relative;
+    top: -1px;
+  }
+
+  .dot.on { background: var(--accent); }
+
+  main {
+    flex: 1;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    padding: 28px 22px 12px;
+  }
+
+  /* The first-run welcome: shown only while the conversation is empty and the
+     agent page is up, it is the page's face before the first question. */
+  #hero {
+    display: none;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 15px;
+    max-width: 42rem;
+    padding: 8vh 2px 6vh;
+  }
+  #log:empty + #hero:not([hidden]) { display: flex; }
+
+  /* A panel-only app has no web face: the nav still lists it, and the page
+     shows a placeholder naming where it really runs. */
+  #panel-app {
+    display: none;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 15px;
+    max-width: 42rem;
+    padding: 8vh 2px 6vh;
+  }
+  #panel-app:not([hidden]) { display: flex; }
+
+  .hero-kicker {
+    margin: 0;
+    color: var(--accent);
+    font-size: 12px;
+    font-weight: 650;
+    letter-spacing: .3em;
+    text-transform: uppercase;
+  }
+
+  .hero-title {
+    margin: 0;
+    font-family: var(--serif);
+    font-weight: 500;
+    font-size: clamp(36px, 9vw, 56px);
+    line-height: 1.06;
+    letter-spacing: -.02em;
+  }
+
+  .hero-sub {
+    margin: 0;
+    max-width: 34rem;
+    color: var(--muted);
+    font-size: 16px;
+    line-height: 1.7;
+  }
+
+  .hero-tries {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 10px;
+  }
+
+  .hero-tries .try {
+    height: auto;
+    min-height: 38px;
+    min-width: 0;
+    padding: 8px 15px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--bg-elev);
+    color: var(--ink);
+    font-size: 13.5px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: border-color .15s ease, color .15s ease;
+  }
+
+  .hero-tries .try:hover { border-color: var(--accent); color: var(--accent); }
+
+  .turn { margin: 0 0 32px; display: flex; flex-direction: column; gap: 11px; }
+
+  .q {
+    align-self: flex-end;
+    max-width: min(86%, 40rem);
+    background: var(--mine);
+    border-radius: 16px 16px 4px 16px;
+    padding: 9px 15px;
+    font-size: 16px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .a { max-width: min(94%, 46rem); }
+
+  .state {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    color: var(--muted);
+    font-size: 12px;
+    letter-spacing: .02em;
+    margin-bottom: 3px;
+  }
+
+  .state[hidden] { display: none; }
+
+  .pulse {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+    animation: pulse 1.1s ease-in-out infinite;
+  }
+
+  @keyframes pulse {
+    0%, 100% { opacity: .25; transform: scale(.8); }
+    50%      { opacity: 1;   transform: scale(1); }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .pulse { animation: none; opacity: .8; }
+  }
+
+  .text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-size: 17px;
+    line-height: 1.75;
+  }
+  .text:empty { display: none; }
+
+  .meta {
+    margin-top: 6px;
+    color: var(--muted);
+    font-size: 11.5px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .meta[hidden] { display: none; }
+  .meta.bad { color: var(--alarm); }
+
+  .note {
+    color: var(--alarm);
+    font-size: 13.5px;
+    margin: 0 0 22px;
+    padding-left: 12px;
+    border-left: 2px solid var(--alarm);
+    white-space: pre-wrap;
+  }
+
+  footer {
+    flex: none;
+    border-top: 1px solid var(--line);
+    padding: 14px 22px calc(14px + env(safe-area-inset-bottom));
+    background: var(--bg);
+  }
+
+  form { display: flex; align-items: flex-end; gap: 8px; min-width: 0; }
+
+  form[hidden], #log[hidden], #face[hidden], footer[hidden] { display: none; }
+
+  #face { display: flex; flex-direction: column; gap: 14px; }
+
+  /* The meeting face is the glass's two areas: the minutes scroll above and the
+     live line is the strip at the bottom. The class is on main so the other
+     faces keep their single scroll. */
+  main.meeting-face {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    min-width: 0;
+    overflow: hidden;
+    padding-bottom: 0;
+  }
+
+  main.meeting-face #face {
+    flex: 1;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    min-height: 0;
+    gap: 10px;
+  }
+
+  #face-lines {
+    flex: 1;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  #face-lines > * {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  #face-lines .pair .src,
+  #face-lines .pair .dst {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  #face-hear {
+    flex: none;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    margin: 0;
+    padding: 8px 0 4px;
+    border-top: 1px solid var(--line);
+    font-size: 15px;
+    line-height: 1.7;
+    min-height: calc(4 * 1.7em + 12px);
+    color: var(--muted);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  #face-hear.state { font-style: italic; }
+
+  .face-actions { display: flex; gap: 8px; }
+  .face-actions[hidden] { display: none; }
+  .face-actions button { height: 36px; min-width: 0; padding: 0 14px; font-size: 13px; }
+
+  .face-title {
+    margin: 0;
+    font-family: var(--serif);
+    font-size: 20px;
+    font-weight: 600;
+    letter-spacing: .01em;
+    color: var(--ink);
+  }
+
+  .where-line {
+    margin: -6px 0 0;
+    color: var(--muted);
+    font: 12px/1.5 ui-monospace, "SF Mono", Menlo, monospace;
+    overflow-wrap: anywhere;
+  }
+
+  .hear, .quiet {
+    margin: 0;
+    color: var(--muted);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .pair { display: flex; flex-direction: column; gap: 4px; }
+
+  .pair .src, .pair .dst { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+  .pair .dst { color: var(--accent); }
+
+  .pair .src.wait { color: var(--muted); }
+
+  .pair .dst.bad { color: var(--alarm); }
+
+  textarea {
+    flex: 1;
+    /* A flex child refuses to shrink below its intrinsic width by default, and
+       a textarea's is a column count: without this the whole page scrolls
+       sideways on a phone. */
+    min-width: 0;
+    min-height: 46px;
+    max-height: 168px;
+    resize: none;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: inherit;
+    padding: 11px 14px;
+    font: inherit;
+    line-height: 1.5;
+    /* 16px keeps iOS from zooming the page when the field takes focus. */
+    font-size: max(16px, 1em);
+  }
+
+  textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+
+  button {
+    height: 46px;
+    min-width: 62px;
+    padding: 0 17px;
+    border: 1px solid transparent;
+    border-radius: var(--radius);
+    background: var(--accent);
+    color: #fff;
+    font: inherit;
+    font-weight: 550;
+    cursor: pointer;
+    transition: background .15s ease, opacity .15s ease;
+  }
+
+  button:disabled { opacity: .35; cursor: default; }
+
+  button.ghost {
+    background: transparent;
+    border-color: var(--line);
+    color: var(--ink);
+  }
+
+  .hint {
+    margin-top: 8px;
+    color: var(--muted);
+    font-size: 11.5px;
+    min-height: 1.2em;
+  }
+
+  .chip {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+
+  .chip[hidden] { display: none; }
+
+  .chip img, .shot {
+    width: 48px;
+    height: 48px;
+    object-fit: cover;
+    border-radius: 10px;
+    background: var(--surface);
+    display: block;
+  }
+
+  .q .shot { margin-bottom: 6px; }
+
+  .chip button { height: 32px; min-width: 0; padding: 0 10px; font-size: 13px; }
+
+  button.attach { min-width: 44px; padding: 0 12px; }
+
+  .translate-app {
+    width: 100%;
+    max-width: 720px;
+    margin: 0 auto;
+    padding-bottom: 18px;
+  }
+
+  .translate-app[hidden] { display: none; }
+
+  .tr-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 22px;
+  }
+
+  .tr-kicker, .tr-label, .tr-language-label {
+    margin: 0 0 4px;
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 650;
+    letter-spacing: .14em;
+    text-transform: uppercase;
+  }
+
+  .tr-head h1 {
+    margin: 0;
+    font-family: var(--serif);
+    font-weight: 500;
+    font-size: 30px;
+    line-height: 1.15;
+    letter-spacing: -.02em;
+  }
+
+  .tr-state {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding-top: 7px;
+    color: var(--muted);
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  .tr-state.on { color: var(--accent); }
+
+  .tr-live-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+
+  .tr-state.on .tr-live-dot { animation: pulse 1.6s ease-in-out infinite; }
+
+  .tr-route {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 34px minmax(0, 1fr);
+    align-items: center;
+    gap: 10px;
+    padding: 18px 20px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--bg-elev);
+  }
+
+  .tr-language { min-width: 0; }
+  .tr-language:last-child { text-align: right; }
+
+  .tr-language strong {
+    display: block;
+    font-family: var(--serif);
+    font-size: 19px;
+    font-weight: 600;
+    line-height: 1.4;
+    color: var(--ink);
+  }
+
+  .tr-language small {
+    display: block;
+    margin-top: 3px;
+    color: var(--muted);
+    font-size: 11px;
+  }
+
+  .tr-arrow {
+    color: var(--muted);
+    font-size: 22px;
+    text-align: center;
+  }
+
+  .tr-target {
+    width: 100%;
+    max-width: 190px;
+    padding: 0 20px 0 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--ink);
+    font-family: var(--serif);
+    font-size: 19px;
+    font-weight: 600;
+    line-height: 1.4;
+    text-align: right;
+    cursor: pointer;
+  }
+
+  .tr-target:disabled { opacity: .55; cursor: default; }
+  .tr-target:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+
+  /* A sits on the left and reads left-to-right; B keeps the right edge. */
+  .tr-language:first-child .tr-target { text-align: left; padding: 0; }
+
+  /* The text channel: a sentence typed here is translated on the board and
+     keeps the same place in the session as one spoken to it. The box is the
+     page's second way in, so it sits with the route rather than at the
+     bottom, where the agent page's question box lives. */
+  .tr-compose {
+    margin-top: 14px;
+    padding: 12px 14px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--bg-elev);
+  }
+
+  .tr-compose textarea {
+    flex: 1;
+    min-width: 0;
+    max-height: 140px;
+    padding: 6px 0;
+    border: 0;
+    background: transparent;
+    color: var(--ink);
+    font: inherit;
+    line-height: 1.5;
+    resize: none;
+    outline: none;
+  }
+
+  .tr-compose textarea::placeholder { color: var(--muted); }
+  .tr-compose textarea:disabled { opacity: .5; cursor: default; }
+  .tr-compose button { flex: none; height: 36px; }
+
+  /* The channel a sentence came in on. The board draws the same fact in ink:
+     speech is ordinary text, a typed sentence is the mark. */
+  .tr-from {
+    margin-right: 6px;
+    color: var(--muted);
+    font-size: 10px;
+    font-weight: 650;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+  }
+
+  .tr-from.typed { color: var(--typed); }
+
+  .tr-current {
+    margin-top: 18px;
+    padding: 22px 24px 24px;
+    border-radius: var(--radius);
+    background: var(--mine);
+  }
+
+  .tr-current-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .tr-current-head .tr-label { margin: 0; }
+
+  .tr-copy {
+    height: 30px;
+    min-width: 0;
+    padding: 0 9px;
+    border-radius: 8px;
+    font-size: 12px;
+  }
+
+  .tr-copy[hidden] { display: none; }
+
+  .tr-translation {
+    margin: 18px 0 12px;
+    font-family: var(--serif);
+    font-size: clamp(26px, 5.5vw, 38px);
+    font-weight: 500;
+    line-height: 1.35;
+    letter-spacing: -.015em;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .tr-translation.empty { color: var(--muted); font-weight: 400; }
+  .tr-translation.bad { color: var(--alarm); font-size: 20px; }
+
+  .tr-original {
+    margin: 0;
+    color: var(--muted);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .tr-hearing {
+    display: flex;
+    align-items: flex-start;
+    gap: 11px;
+    min-height: 54px;
+    margin: 14px 2px 24px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .tr-hearing .pulse { flex: none; margin-top: 9px; animation: none; }
+  .tr-hearing.waiting .pulse { background: var(--idle); }
+  .tr-hear-copy { min-width: 0; }
+  .tr-hear-copy .tr-label { margin-bottom: 2px; }
+
+  .tr-hear-text {
+    margin: 0;
+    color: var(--muted);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .tr-history-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 4px;
+  }
+
+  .tr-history-head h2 { margin: 0; font-size: 14px; font-weight: 650; }
+  .tr-history-head span { color: var(--muted); font-size: 11px; }
+  .tr-history-item { padding: 16px 0; border-bottom: 1px solid var(--line); }
+  .tr-history-item p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .tr-history-item .old-src { margin-top: 5px; color: var(--muted); font-size: 13px; }
+  .tr-history-item .old-dst.bad { color: var(--alarm); }
+
+  .tr-session {
+    margin: 18px 0 0;
+    color: var(--muted);
+    font-size: 11.5px;
+  }
+
+  .tr-note { margin: 14px 0 0; }
+
+  .workspace {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: row;
+  }
+
+  .chatcol {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  #modlog {
+    flex: none;
+    width: min(420px, 42vw);
+    min-width: 280px;
+    border-left: 1px solid var(--line);
+    background: var(--bg);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  #modlog[hidden] { display: none; }
+
+  .loghead {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .loghead h2 {
+    flex: 1;
+    margin: 0;
+    font-size: 13px;
+    font-weight: 650;
+    letter-spacing: .04em;
+  }
+
+  .loghead button {
+    height: 28px;
+    min-width: 0;
+    padding: 0 10px;
+    font-size: 12px;
+    font-weight: 500;
+  }
+
+  .modtabs {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    padding: 8px 14px 0;
+  }
+
+  .modtabs button {
+    height: 26px;
+    min-width: 0;
+    padding: 0 9px;
+    border-radius: 13px;
+    font-size: 12px;
+    font-weight: 500;
+  }
+
+  .modtabs button[aria-pressed="true"] {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+
+  /* The tabs are the groups; a tag is the module itself. A camera line is
+   * `AGENT` by group, and `camera` by tag, which is what a debugger searches
+   * for. */
+  .modfilter {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 8px 14px 0;
+  }
+
+  .modfilter select,
+  .modfilter input {
+    min-width: 0;
+    height: 28px;
+    font-size: 12px;
+  }
+
+  .modfilter select { flex: 0 1 33%; }
+  .modfilter input { flex: 1 1 100%; }
+
+  .modphase {
+    flex: none;
+    margin: 0;
+    padding: 8px 14px 0;
+    color: var(--muted);
+    font: 12px/1.45 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+
+  .meters {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 3px 10px;
+    margin: 0;
+    padding: 4px 14px 6px;
+    border-bottom: 1px solid var(--line);
+    color: var(--muted);
+    font: 11px/1.35 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+
+  .meters b { color: var(--ink); font-weight: 600; }
+  .meters b.hot { color: var(--accent); }
+  .meters b.bad { color: var(--alarm); }
+
+  .mbar {
+    width: 52px;
+    height: 5px;
+    border-radius: 3px;
+    background: var(--surface);
+    overflow: hidden;
+  }
+
+  .mbar i {
+    display: block;
+    height: 100%;
+    width: 0;
+    background: var(--idle);
+  }
+
+  .mbar i.hot { background: var(--accent); }
+
+  #modlines, #bootlines {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    margin: 0;
+    padding: 8px 14px 14px;
+    font: 12px/1.45 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    /* A log is read to be pasted somewhere else; the panel must not be a
+     * picture of text. */
+    user-select: text;
+    -webkit-user-select: text;
+    cursor: text;
+  }
+
+  #modlines .at, #bootlines .at {
+    color: var(--muted);
+    margin-right: 7px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  #modlines .src, #bootlines .src {
+    color: var(--muted);
+    margin-right: 8px;
+  }
+
+  #modlines .debug, #bootlines .debug { color: var(--muted); }
+
+  #modlines .warn, #bootlines .warn { color: #a15c00; }
+  #modlines .error, #bootlines .error { color: var(--alarm); }
+
+  .boothead {
+    margin: 0 0 8px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--line);
+    color: var(--muted);
+  }
+
+  @media (prefers-color-scheme: dark) {
+    #modlines .warn, #bootlines .warn { color: #f0b429; }
+  }
+
+  @media (max-width: 720px) {
+    #modlog {
+      position: fixed;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      width: min(100%, 420px);
+      z-index: 4;
+      box-shadow: -12px 0 28px rgba(0, 0, 0, .16);
+    }
+  }
+
+  @media (max-width: 520px) {
+    /* A phone's nav is the one row that cannot scroll: the log and settings all
+     * have to stay reachable, so the words tighten rather than the last one
+     * leaving the screen. */
+    header { gap: 6px; padding-left: 14px; padding-right: 14px; }
+    /* The dot carries the address in its title and name; on one row the text
+     * only becomes an ellipsis between the nav and the log. */
+    .where { display: none; }
+    .apps { gap: 4px; }
+    .apps button { padding: 0 8px; font-size: 12px; }
+    .logbtn { font-size: 12px; }
+    .gear { margin-left: 8px; font-size: 12px; }
+    main { padding: 18px 16px 6px; }
+    footer { padding-left: 16px; padding-right: 16px; }
+    .turn { margin-bottom: 24px; }
+    #hero { padding-top: 4vh; }
+  }
+
+  /* Said to a screen reader, not drawn. The answer already exists as text on
+     the page; this is the only thing that needs speaking twice. */
+  .sr-only {
+    position: absolute;
+    width: 1px; height: 1px;
+    margin: -1px; padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="mark"><span class="x">X</span>Knot</div>
+  <nav class="apps" id="apps" aria-label="page"></nav>
+  <div class="where" id="where">the board</div>
+  <div class="dot" id="dot" role="img" aria-label="connection"></div>
+  <button type="button" class="logbtn" id="log-toggle" aria-pressed="false" aria-controls="modlog" hidden>log</button>
+  <a class="gear" href="/asr" aria-label="asr" title="asr" hidden data-probe>asr</a>
+  <a class="gear" href="/tts" aria-label="tts" title="tts" hidden data-probe>tts</a>
+  <a class="gear" href="/sys" aria-label="system" title="system">sys</a>
+  <a class="gear" href="/settings" aria-label="settings" title="settings">settings</a>
+</header>
+
+<div class="workspace">
+<div class="chatcol">
+<main>
+  <div id="log" aria-label="conversation"></div>
+  <div id="hero">
+    <p class="hero-kicker">XKnot</p>
+    <h1 class="hero-title">Speak to the board.</h1>
+    <p class="hero-sub">An embedded agent with a voice of its own — ask it anything, in any language.</p>
+    <div class="hero-tries" id="hero-tries">
+      <button class="try" type="button">What can you do?</button>
+      <button class="try" type="button">Look at the camera and tell me what you see</button>
+      <button class="try" type="button">Tell me a story in Chinese</button>
+    </div>
+  </div>
+  <section id="face" hidden>
+    <h1 class="face-title" id="face-title"></h1>
+    <p class="where-line" id="face-where" hidden></p>
+    <p class="note" id="face-why" hidden></p>
+    <div class="face-actions" id="face-actions" hidden>
+      <button id="face-meeting" class="ghost" type="button">start meeting</button>
+    </div>
+    <div id="face-lines"></div>
+    <p class="hear" id="face-hear" hidden></p>
+  </section>
+  <section id="translate-face" class="translate-app" hidden aria-labelledby="translate-title">
+    <div class="tr-head">
+      <div>
+        <p class="tr-kicker">Live interpreter</p>
+        <h1 id="translate-title">Conversation translator</h1>
+      </div>
+      <div class="tr-state" id="tr-state" role="status">
+        <span class="tr-live-dot" aria-hidden="true"></span>
+        <span id="tr-state-word">Connecting</span>
+      </div>
+    </div>
+
+    <div class="tr-route" aria-label="translation languages">
+      <label class="tr-language">
+        <span class="tr-language-label">A &middot; your language</span>
+        <select class="tr-target" id="tr-lang-a" aria-label="your language">
+          <option value="English">English</option>
+          <option value="Chinese">Chinese</option>
+          <option value="Japanese">Japanese</option>
+          <option value="Korean">Korean</option>
+          <option value="French">French</option>
+          <option value="German">German</option>
+          <option value="Spanish">Spanish</option>
+          <option value="Italian">Italian</option>
+          <option value="Portuguese">Portuguese</option>
+        </select>
+        <small id="tr-lang-a-note">your language</small>
+      </label>
+      <div class="tr-arrow" aria-hidden="true">&#8596;</div>
+      <label class="tr-language">
+        <span class="tr-language-label">B &middot; the other side</span>
+        <strong id="tr-lang-b" aria-label="the other language">&mdash;</strong>
+        <small id="tr-lang-b-note">detected automatically</small>
+      </label>
+    </div>
+    <p class="note tr-note" id="tr-why" hidden></p>
+
+    <form class="tr-compose" id="tr-compose">
+      <label class="sr-only" for="tr-input">Type a sentence to translate</label>
+      <textarea id="tr-input" rows="1" placeholder="Type a sentence to translate…"
+                autocomplete="off" autocapitalize="sentences" spellcheck="false"></textarea>
+      <button type="submit" id="tr-send">translate</button>
+    </form>
+    <p class="note tr-note" id="tr-say-note" hidden></p>
+
+    <section class="tr-current" aria-labelledby="tr-current-label">
+      <div class="tr-current-head">
+        <p class="tr-label" id="tr-current-label">Latest translation</p>
+        <button class="ghost tr-copy" id="tr-copy" type="button" hidden>copy</button>
+      </div>
+      <p class="tr-translation empty" id="tr-translation">Say something to begin.</p>
+      <p class="tr-original" id="tr-original"></p>
+    </section>
+
+    <div class="tr-hearing waiting" id="tr-hearing">
+      <span class="pulse" aria-hidden="true"></span>
+      <div class="tr-hear-copy">
+        <p class="tr-label">Hearing now</p>
+        <p class="tr-hear-text" id="tr-hear-text">Speak naturally. Pause when you finish.</p>
+      </div>
+    </div>
+
+    <section class="tr-history" id="tr-history" hidden aria-labelledby="tr-history-title">
+      <div class="tr-history-head">
+        <h2 id="tr-history-title">Earlier in this session</h2>
+        <span id="tr-history-count"></span>
+      </div>
+      <div id="tr-history-list"></div>
+    </section>
+    <p class="tr-session">Speak on the board, or type here. This session is saved when you leave Translate.</p>
+  </section>
+  <section id="panel-app" hidden>
+    <p class="hero-kicker" id="panel-kicker">XKnot</p>
+    <h1 class="hero-title" id="panel-title">This page</h1>
+    <p class="hero-sub">This page runs on the board's own screen, not in a browser. Switch to the agent page here to keep working from this window.</p>
+  </section>
+</main>
+
+<!-- A delta arrives as a token at a time. Marking the conversation itself live
+     makes a screen reader queue every token as it lands; the turn's state and
+     its refusals are what a person listening actually needs, so this is the one
+     live region and the transcript stays a thing to read. -->
+<p id="announce" class="sr-only" role="status" aria-live="polite"></p>
+
+<footer id="foot">
+  <div class="chip" id="chip" hidden>
+    <img id="thumb" alt="">
+    <button id="unchip" class="ghost" type="button">remove</button>
+  </div>
+  <form id="composer">
+    <button id="attach" class="ghost attach" type="button" aria-label="add an image">image</button>
+    <input id="file" type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
+    <textarea id="ask" rows="1" placeholder="Ask the board…"
+              autocomplete="off" autocapitalize="sentences" spellcheck="false"></textarea>
+    <button id="stop" class="ghost" type="button" hidden>stop</button>
+    <button id="send" type="submit">ask</button>
+  </form>
+  <div class="hint" id="hint">Enter to send · Shift+Enter for a new line · paste an image</div>
+</footer>
+</div>
+
+<aside id="modlog" hidden aria-label="module log">
+  <div class="loghead">
+    <h2>Module log</h2>
+    <button type="button" class="ghost" id="modpause" aria-pressed="false"
+            title="stop the live tail so text can be selected">Pause</button>
+    <button type="button" class="ghost" id="modclear">Clear</button>
+    <button type="button" class="ghost" id="modclose">Close</button>
+  </div>
+  <div class="modtabs" id="modtabs" role="group" aria-label="module log source"></div>
+  <div class="modfilter">
+    <select id="modtag" aria-label="module tag"><option value="">all tags</option></select>
+    <select id="modlevel" aria-label="log level">
+      <option value="">all levels</option>
+      <option value="debug">debug+</option>
+      <option value="info">info+</option>
+      <option value="warn">warn+</option>
+      <option value="error">error</option>
+    </select>
+    <input id="modsearch" type="search" placeholder="search log" aria-label="search log">
+  </div>
+  <p class="modphase" id="modphase">ASR … · TTS …</p>
+  <div class="meters" id="modmeters">
+    <span>Mic <b id="m-mic">…</b></span>
+    <span>VAD <b id="m-vad">…</b></span>
+    <span class="mbar" title="level"><i id="m-bar"></i></span>
+    <span><b id="m-lvl">—</b>/<b id="m-floor">—</b> dB</span>
+    <span>Gate <b id="m-thr">—</b></span>
+  </div>
+  <div class="meters" id="modplay" aria-label="playback">
+    <span>Play <b id="p-ring">—</b>/<b id="p-budget">—</b> ms</span>
+    <span>under <b id="p-under">—</b></span>
+    <span title="samples the player passed over">skip <b id="p-skip">—</b></span>
+    <span title="frames the socket lost">drop <b id="p-drop">—</b></span>
+    <span title="largest jump in the stream">jump <b id="p-jump">—</b></span>
+  </div>
+  <div id="modlines"></div>
+  <div id="bootlines" hidden aria-label="boot log"></div>
+</aside>
+</div>
+
+<noscript><p class="note">This page reads the board over HTTP, so it needs JavaScript.</p></noscript>
+
+<script>
+(() => {
+  "use strict";
+
+  // One `ask` is one frame's value: 767 bytes, and a Chinese character is three.
+  const MAX_BYTES = 767;
+  // One typed sentence takes the translate row's bytes, terminator aside.
+  const TR_MAX_BYTES = 239;
+  const FRAME_MAX = 128 * 1024;
+
+  // A turn is watched closely enough that a delta is drawn while it is still
+  // arriving; an idle board is asked once a second, which is one small request
+  // on a network that has nothing else to do.
+  const BUSY_MS = 200;
+  const IDLE_MS = 1000;
+  const RETRY_MS = 1500;
+  // A reply that still has rows waiting is read again at once. Waiting the
+  // turn's usual fifth of a second lets the ring lap a page that is mid-answer.
+  const CATCH_MS = 50;
+
+  const $ = (id) => document.getElementById(id);
+  const scroller = document.querySelector("main");
+  const log = $("log");
+  const face = $("face");
+  const faceTitle = $("face-title");
+  const faceWhere = $("face-where");
+  const faceWhy = $("face-why");
+  const faceHear = $("face-hear");
+  const faceLines = $("face-lines");
+  const faceActions = $("face-actions");
+  const faceMeeting = $("face-meeting");
+  const translateFace = $("translate-face");
+  const trState = $("tr-state");
+  const trStateWord = $("tr-state-word");
+  const trLangA = $("tr-lang-a");
+  const trLangB = $("tr-lang-b");
+  const trWhy = $("tr-why");
+  const trTranslation = $("tr-translation");
+  const trOriginal = $("tr-original");
+  const trCopy = $("tr-copy");
+  const trHearing = $("tr-hearing");
+  const trHearText = $("tr-hear-text");
+  const trHistory = $("tr-history");
+  const trHistoryList = $("tr-history-list");
+  const trHistoryCount = $("tr-history-count");
+  const trCompose = $("tr-compose");
+  const trInput = $("tr-input");
+  const trSend = $("tr-send");
+  const trSayNote = $("tr-say-note");
+  const form = $("composer");
+  const field = $("ask");
+  const fileInput = $("file");
+  const chip = $("chip");
+  const thumb = $("thumb");
+  const sendBtn = $("send");
+  const stopBtn = $("stop");
+  const hint = $("hint");
+  const where = $("where");
+  const dot = $("dot");
+  const announceTo = $("announce");
+  const hero = $("hero");
+  const appsNav = $("apps");
+  const panelApp = $("panel-app");
+  const panelKicker = $("panel-kicker");
+  const panelTitle = $("panel-title");
+  const foot = $("foot");
+
+  let busy = false;       // a turn is open on the board
+  let live = null;        // the turn being drawn, or null
+  let waiting = null;     // the bubble this tab made for a question in flight
+  let asked = "";         // its words, kept until the board accepts or refuses
+  let pendingImage = null; // one JPEG the next ask uploads, or null
+  let stick = true;       // the page follows the answer unless it was scrolled up
+  let online = false;
+  let version = "";
+  let since = 0;          // the row after this one is the next this page wants
+  let timer = 0;
+  let polling = false;
+  let primed = false;     // the first read is history, not something happening
+  let appName = "tui";    // the page the glass is on
+  let appPending = "";    // a switch the loop has not entered yet
+  let appsSig = "";       // the registry list this page last rendered
+  const appsMap = new Map(); // app name -> { label, web }
+  let meetingOn = false;  // the folder is open
+  let meetingState = "off"; // off, idle, starting, on or closing
+  let faceSig = "";
+  let faceSeq = 0;        // the newest meeting row this page has drawn
+  let faceCount = 0;      // rows drawn since the folder was entered
+  let faceFolder = "";    // the folder those rows belong to
+  let faceOn = false;     // the meeting was open at the last read
+  let faceStick = true;   // the window follows the newest line unless scrolled up
+  let translateSig = "";
+  let trBusy = false;      // a sentence is on the translator's wire
+  let lastWhy = "";
+
+  // The loop's own states, in the words a person reads them in. The board names
+  // them in `state` rows already; this is the only translation on the page.
+  const WORDS = {
+    assemble: "reading the window",
+    request: "asking the model",
+    streaming: "answering",
+    decide: "deciding",
+    execute: "running a tool",
+    commit: "writing it down",
+    idle: ""
+  };
+
+  // ---- drawing ----
+
+  function el(tag, cls) {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    return node;
+  }
+
+  function says(text) {
+    const node = el("div", "text");
+    node.textContent = text;
+    return node;
+  }
+
+  function turn(question, text, imageUrl) {
+    const node = el("article", "turn");
+    if (question || imageUrl) {
+      const q = el("div", "q");
+      if (imageUrl) {
+        const pic = el("img", "shot");
+        pic.src = imageUrl;
+        pic.alt = "";
+        q.append(pic);
+      }
+      if (question) q.append(document.createTextNode(question));
+      node.append(q);
+    }
+
+    const a = el("div", "a");
+    const state = el("div", "state");
+    state.hidden = true;
+    const pulse = el("i", "pulse");
+    const label = el("span", "label");
+    state.append(pulse, label);
+
+    const body = says(text || "");
+    const meta = el("div", "meta");
+    meta.hidden = true;
+
+    a.append(state, body, meta);
+    node.append(a);
+    log.append(node);
+
+    return { node, a, state, label, body, meta, said: "", whole: false,
+             timed: false, at: Date.now() };
+  }
+
+  function note(text) {
+    const line = el("p", "note");
+    line.textContent = text;
+    log.append(line);
+    follow(true);
+    announce(text);
+  }
+
+  // The one thing a screen reader is told. An answer arrives a token at a time,
+  // so the transcript cannot be the live region; what a person listening needs
+  // is that a turn started, that it ended, and every refusal in between.
+  //
+  // Nothing read before the first read is finished is spoken: those rows are the
+  // ring's history, and a page that announced a turn finished an hour ago would
+  // be reporting the past as news.
+  function announce(text) {
+    if (!announceTo || !text || !primed) return;
+    announceTo.textContent = "";
+    // A second tick, so the same sentence twice in a row is spoken twice: a
+    // node whose text does not change is not an announcement.
+    setTimeout(() => { announceTo.textContent = text; }, 40);
+  }
+
+  function follow(force) {
+    if (appName === "meeting") {
+      if (force || faceStick)
+        faceLines.scrollTop = faceLines.scrollHeight;
+      return;
+    }
+    if (force || stick)
+      scroller.scrollTop = scroller.scrollHeight;
+  }
+
+  scroller.addEventListener("scroll", () => {
+    stick = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 64;
+  }, { passive: true });
+
+  faceLines.addEventListener("scroll", () => {
+    faceStick = faceLines.scrollHeight - faceLines.scrollTop - faceLines.clientHeight < 64;
+  }, { passive: true });
+
+  function setState(name, step) {
+    if (!live) return;
+    const word = WORDS[name] ?? name;
+    if (!word) {
+      live.state.hidden = true;
+      return;
+    }
+    live.label.textContent = step && name === "execute" ? word + " · step " + step : word;
+    live.state.hidden = false;
+  }
+
+  function hold(waitingForAnswer) {
+    busy = waitingForAnswer;
+    sendBtn.disabled = waitingForAnswer;
+    stopBtn.hidden = !waitingForAnswer;
+  }
+
+  function finishTurn() {
+    if (live) {
+      // Only a turn this page asked for has a start it witnessed; one it met
+      // halfway has no duration worth printing.
+      if (live.timed) {
+        live.meta.textContent = ((Date.now() - live.at) / 1000).toFixed(1) + "s";
+        live.meta.hidden = false;
+      }
+      live.state.hidden = true;
+      live = null;
+      announce("answer complete");
+    }
+    hold(false);
+  }
+
+  // A row that belongs to a turn this page has not opened yet: the page
+  // attached mid-turn, or the question's echo did not fit a frame. The bubble it
+  // made for its own question is the one to fill.
+  function open() {
+    if (live) return;
+    live = waiting || turn("");
+    waiting = null;
+    asked = "";
+  }
+
+  function failedTurn() {
+    if (live) {
+      live.meta.textContent = "ended";
+      live.meta.hidden = false;
+      live.meta.classList.add("bad");
+      live.state.hidden = true;
+      live = null;
+    }
+    hold(false);
+  }
+
+  // ---- the board's rows ----
+
+  function feed(row) {
+    switch (row.t) {
+      case "ready":
+        if (row.v) version = row.v;
+        reach(true);
+        break;
+
+      case "ask": {
+        // The board echoes the accepted question, so every open page draws the
+        // same turn - this one reuses the bubble it already made for it.
+        const mine = !!waiting;
+
+        if (waiting) {
+          live = waiting;
+          waiting = null;
+        } else {
+          live = turn(row.v);
+        }
+        asked = "";
+        hold(true);
+        follow(true);
+        // Only a question this page sent is news to it; the echo of somebody
+        // else's is a turn to draw, and the end of it is what gets said.
+        if (mine) announce("the board is working on it");
+        break;
+      }
+
+      case "state": {
+        const [name, step] = String(row.v).split(/\s+/);
+
+        if (name === "idle") {
+          // `idle` is the promise that the turn was written down. A turn over
+          // budget folds at a bare `idle` and asks again under the same id, so
+          // only an answer that is whole ends the turn here.
+          //
+          // A sentence the board settled itself — a page, a clear, a shape —
+          // is an ask with no `say`. That idle is the close. Leaving it open
+          // is the send button stuck on a turn that will never start.
+          if (waiting && !live) {
+            live = waiting;
+            waiting = null;
+          }
+          if (live && (live.whole || !live.said)) finishTurn();
+          else if (!live) hold(false);
+          break;
+        }
+
+        // A fold taken between turns is housekeeping, not a turn: it has no
+        // `ask` and no `say`, so a card opened for its states would sit on its
+        // last one for ever. It waits under the answer it belongs to instead.
+        if (!live) break;
+
+        setState(name, Number(step) || 0);
+        hold(true);
+        break;
+      }
+
+      case "delta":
+        open();
+        live.body.textContent += row.v;
+        follow();
+        break;
+
+      case "drop":
+        // A step the board disowned. The committed `say` replaces these words.
+        if (live) live.body.textContent = "";
+        break;
+
+      case "say":
+        open();
+        if (row.v) {
+          live.said += row.v;
+        } else {
+          live.body.textContent = live.said;
+          live.whole = true;
+          follow();
+        }
+        break;
+
+      case "err":
+        note(row.v);
+        if (waiting) {
+          waiting.node.remove();
+          waiting = null;
+        }
+        if (asked && !field.value.trim()) {
+          field.value = asked;
+          grow();
+          count();
+        }
+        asked = "";
+        failedTurn();
+        break;
+
+      // `cfg`, `mic`, `play`, `view` and `tool` are the board's other business:
+      // the board does not put them in the ring this page reads.
+    }
+  }
+
+  // ---- the edge of the board ----
+
+  function show(node, text) {
+    if (!text) {
+      node.hidden = true;
+      node.textContent = "";
+      return;
+    }
+    node.hidden = false;
+    node.textContent = text;
+  }
+
+  // Meeting keeps the compact transcript face. Translate has its own hierarchy:
+  // the current answer first, live recognition second, history last.
+  function resetFace() {
+    faceSeq = 0;
+    faceCount = 0;
+    faceFolder = "";
+    faceStick = true;
+    faceSig = "";
+    faceLines.replaceChildren();
+  }
+  function paintFace(body) {
+    const rows = body.lines || [];
+    const where = body.where || "";
+
+    /* A meeting that has just opened is a new transcript even when its folder
+     * happens to have the same name as the last one. */
+    if (body.meeting && !faceOn)
+      resetFace();
+    faceOn = !!body.meeting;
+
+    /* A non-empty folder is the transcript's name. A new one is a new meeting,
+     * and its page starts empty. A stop keeps the folder's name off the
+     * response, so the minutes it drew stay where they are. */
+    if (where && where !== faceFolder) {
+      resetFace();
+      faceFolder = where;
+    }
+
+    const lastN = rows.length && typeof rows[rows.length - 1].n === "number"
+      ? rows[rows.length - 1].n : faceSeq;
+
+    /* A board that rebooted, or a meeting that opened again in the same second,
+     * starts numbering at one. The page follows the new transcript instead of
+     * waiting for its old number to come round. */
+    if (lastN && lastN < faceSeq) {
+      resetFace();
+      if (where)
+        faceFolder = where;
+    }
+
+    const sig = JSON.stringify([body.app, body.title, where, body.why,
+                                body.hearing, body.meeting, body.meetingState,
+                                lastN, faceSeq]);
+
+    if (sig === faceSig) return;
+
+    faceTitle.textContent = body.title || "";
+    show(faceWhere, where);
+    show(faceWhy, body.why || "");
+
+    /* The live strip is the glass's bottom row: the sentence being recognized
+     * now, or the state word while there is nothing to hear yet. */
+    const stateWord = body.meetingState === "closing" ? "closing…" :
+                      body.meetingState === "starting" ? "starting…" :
+                      body.meetingState === "idle" ? "idle" :
+                      body.meeting ? "listening" : "meeting stopped";
+
+    show(faceHear, body.hearing || stateWord);
+    faceHear.classList.toggle("state", !body.hearing);
+
+    /* The glass under the board holds a window of rows, but this page has a
+     * scroll and a screen of its own. It keeps every numbered row it has been
+     * given, so a line that scrolled out of the board's window does not
+     * vanish. */
+    for (const row of rows) {
+      if (typeof row.n === "number") {
+        if (row.n <= faceSeq) continue;
+        faceSeq = row.n;
+      }
+      faceCount++;
+      const pair = el("article", "pair");
+      if (row.a) {
+        const src = el("p", "src");
+        src.textContent = row.a;
+        pair.append(src);
+      }
+      if (row.b) {
+        const dst = el("p", row.bad ? "dst bad" : "dst");
+        dst.textContent = row.b;
+        pair.append(dst);
+      }
+      faceLines.append(pair);
+    }
+
+    follow();
+    faceSig = JSON.stringify([body.app, body.title, where, body.why,
+                              body.hearing, body.meeting, body.meetingState,
+                              lastN, faceSeq]);
+  }
+
+  /* The two ways a sentence reaches the translator. The board's glass draws
+     the same fact in ink; here it is a word, because a page read on a phone
+     has room for one and a color alone is not a label. */
+  function channelWord(from) {
+    return from === "text" ? "typed" : "voice";
+  }
+
+  function channelClass(from) {
+    return from === "text" ? "typed" : "voice";
+  }
+
+  function paintTranslate(body) {
+    // The API keeps A and B in separate blocks; seq is their shared timeline.
+    const rows = (body.lines || []).slice()
+      .sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0));
+    const latest = rows.length ? rows[rows.length - 1] : null;
+    const sig = JSON.stringify([body.state, body.langA, body.langB, body.why,
+                                body.hearing, rows, online]);
+
+    if (sig === translateSig) return;
+    translateSig = sig;
+
+    /* One language is the person's, set from a single select; the other side
+     * is whatever the board hears, read back and shown, never written. A name
+     * the select does not list is added so a language set elsewhere still
+     * reads rather than a blank. */
+    const mine = body.langA || "";
+    trLangA.disabled = !online;
+    if (mine && ![...trLangA.options].some((option) => option.value === mine)) {
+      const option = el("option");
+      option.value = mine;
+      option.textContent = mine;
+      trLangA.append(option);
+    }
+    trLangA.value = mine;
+    trLangB.textContent = body.langB || "\u2014";
+
+    const state = body.state || "off";
+    trStateWord.textContent = state === "busy" ? "Translating" :
+                              body.hearing ? "Hearing" :
+                              state === "on" ? "Listening" :
+                              state === "starting" ? "Starting" : "Offline";
+    trState.classList.toggle("on", state === "on" || state === "busy");
+    show(trWhy, body.why || "");
+
+    /* A typed sentence waits for the one on the wire like a spoken one does:
+       the box says so by closing, and the sentence keeps its place in the
+       session when it is taken. */
+    trBusy = state === "busy";
+    trInput.disabled = !online;
+    trSend.disabled = !online || trBusy;
+
+    trTranslation.className = "tr-translation";
+    trOriginal.replaceChildren();
+    if (latest) {
+      const side = el("span", "tr-from side-" + (latest.side ? "b" : "a"));
+      side.textContent = latest.side ? "B" : "A";
+      const from = el("span", "tr-from " + channelClass(latest.from));
+      from.textContent = channelWord(latest.from);
+      trOriginal.append(side, document.createTextNode(" · "), from,
+                        document.createTextNode(latest.a || ""));
+    }
+    trCopy.hidden = true;
+
+    if (!latest) {
+      trTranslation.textContent = "Say something, or type it, to begin.";
+      trTranslation.classList.add("empty");
+    } else if (latest.b) {
+      trTranslation.textContent = latest.b;
+      if (latest.bad) trTranslation.classList.add("bad");
+      else trCopy.hidden = false;
+    } else {
+      trTranslation.textContent = "Translating…";
+      trTranslation.classList.add("empty");
+    }
+
+    trHearText.textContent = body.hearing ||
+      (state === "on" || state === "busy"
+        ? "Speak naturally, or type above."
+        : "Waiting for the board's microphone.");
+    trHearing.classList.toggle("waiting", !body.hearing);
+
+    const earlier = rows.slice(0, -1).reverse();
+    trHistory.hidden = earlier.length === 0;
+    trHistoryCount.textContent = earlier.length
+      ? earlier.length + (earlier.length === 1 ? " exchange" : " exchanges") : "";
+    trHistoryList.replaceChildren();
+
+    for (const row of earlier) {
+      const item = el("article", "tr-history-item");
+      const dst = el("p", row.bad ? "old-dst bad" : "old-dst");
+      const src = el("p", "old-src");
+      const side = el("span", "tr-from side-" + (row.side ? "b" : "a"));
+      const from = el("span", "tr-from " + channelClass(row.from));
+      dst.textContent = row.b || "Translation unavailable";
+      side.textContent = row.side ? "B" : "A";
+      from.textContent = channelWord(row.from);
+      src.append(side, document.createTextNode(" · "), from,
+                 document.createTextNode(row.a || ""));
+      item.append(dst, src);
+      trHistoryList.append(item);
+    }
+    follow();
+  }
+
+  // The nav bar is the registry's list, not this page's copy of it. It is
+  // rebuilt only when the board's list changes, so a poll does not rebuild the
+  // row under a finger.
+  function renderApps(list) {
+    const sig = JSON.stringify(list || []);
+    if (sig === appsSig) return;
+    appsSig = sig;
+
+    appsMap.clear();
+    appsNav.replaceChildren();
+    for (const app of (list || [])) {
+      appsMap.set(app.name, app);
+      const b = el("button", "ghost");
+      b.type = "button";
+      b.dataset.app = app.name;
+      b.textContent = (app.label || app.name).toLowerCase();
+      appsNav.append(b);
+    }
+  }
+
+  function titleCase(word) {
+    const s = String(word || "").toLowerCase();
+    return s ? s[0].toUpperCase() + s.slice(1) : s;
+  }
+
+  function applyApp(body) {
+    const name = body.app || "tui";
+    const pending = body.pending || "";
+    const agent = name === "tui";
+    const translating = name === "translate";
+    const leaving = pending === "translate" || pending === "meeting";
+    const current = appsMap.get(name);
+    const panelOnly = !!(current && !current.web);
+
+    appName = name;
+    appPending = pending;
+    meetingOn = !!body.meeting;
+    meetingState = body.meetingState || (meetingOn ? "on" : "off");
+
+    renderApps(body.apps);
+
+    for (const btn of document.querySelectorAll("#apps button")) {
+      const here = btn.dataset.app === name;
+      const going = !!pending && btn.dataset.app === pending;
+      btn.classList.toggle("on", pending ? going : here);
+      btn.classList.toggle("wait", going);
+      btn.setAttribute("aria-pressed", here ? "true" : "false");
+    }
+
+    log.hidden = !agent;
+    face.hidden = name !== "meeting";
+    translateFace.hidden = !translating;
+    panelApp.hidden = !panelOnly;
+    if (panelOnly) {
+      panelKicker.textContent = current ? current.label : "XKnot";
+      panelTitle.textContent = titleCase(current ? current.label : name);
+    }
+    scroller.classList.toggle("meeting-face", name === "meeting");
+    form.hidden = !agent || leaving;
+    hero.hidden = !agent || leaving;
+    foot.hidden = panelOnly;
+    if (!agent || leaving) chip.hidden = true;
+    else if (pendingImage) chip.hidden = false;
+
+    const hasMeetingControl = body.meeting !== undefined;
+
+    faceActions.hidden = name !== "meeting" || !hasMeetingControl;
+    if (name === "meeting" && hasMeetingControl) {
+      /* The main area is the transcript. An idle page starts the meeting; once
+       * it is open the control stops it. There is no pause: a meeting with no
+       * sound simply records nothing. */
+      faceMeeting.textContent = meetingState === "closing" ? "…" :
+                                meetingState === "starting" ? "…" :
+                                meetingOn ? "❚❚" : "▶";
+      const label = meetingOn ? "stop meeting" : "start meeting";
+      faceMeeting.setAttribute("aria-label", label);
+      faceMeeting.title = label;
+      faceMeeting.disabled = meetingState === "closing" ||
+                             meetingState === "starting";
+    }
+
+    if (panelOnly)
+      hint.textContent = "This page runs on the board's own screen; the agent page answers here.";
+    else if (agent && !leaving) count();
+    else if ((leaving ? pending : name) === "meeting")
+      hint.textContent = meetingState === "idle"
+        ? "The meeting is idle. Start it when the room begins."
+        : meetingOn
+          ? "The meeting is listening. A question waits for the agent."
+          : "The meeting is stopped. The lines above are what it kept.";
+    else
+      hint.textContent = "Automatic voice input on the board · B interrupts the current sentence";
+
+    if (body.why && body.why !== lastWhy) note(body.why);
+    lastWhy = body.why || "";
+
+    if (translating) paintTranslate(body);
+    else translateSig = "";
+
+    if (name === "meeting") {
+      paintFace(body);
+    } else {
+      faceSig = "";
+      faceOn = false;
+    }
+  }
+
+  faceMeeting.addEventListener("click", async () => {
+    /* A press starts or stops the meeting; there is no pause. */
+    const action = !meetingOn ? "start" : "stop";
+    faceMeeting.disabled = true;
+
+    try {
+      const res = await post("/api/meeting", action);
+      if (!res.ok) {
+        const why = await res.json().catch(() => ({}));
+        note(why.error || "the meeting control was refused");
+        faceMeeting.disabled = false;
+        return;
+      }
+      await readApp();
+      poll();
+    } catch (err) {
+      note("the meeting did not change: " + err.message);
+      faceMeeting.disabled = false;
+    }
+  });
+
+  async function setLang() {
+    const lang = trLangA.value;
+    show(trWhy, "");
+
+    if (!lang) return;
+
+    trLangA.disabled = true;
+
+    try {
+      const res = await post("/api/translate", lang);
+      if (!res.ok) {
+        const why = await res.json().catch(() => ({}));
+        show(trWhy, why.error || "the language was refused");
+      }
+      await readApp();
+      poll();
+    } catch (err) {
+      show(trWhy, "the language did not change: " + err.message);
+    } finally {
+      if (appName === "translate") trLangA.disabled = !online;
+    }
+  }
+
+  trLangA.addEventListener("change", setLang);
+
+  trCopy.addEventListener("click", async () => {
+    const text = trTranslation.textContent;
+    let copied = false;
+
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(text);
+        copied = true;
+      } else {
+        const temporary = document.createElement("textarea");
+        temporary.value = text;
+        temporary.style.cssText = "position:fixed;opacity:0;pointer-events:none";
+        document.body.append(temporary);
+        temporary.select();
+        copied = document.execCommand("copy");
+        temporary.remove();
+      }
+    } catch (err) {
+      copied = false;
+    }
+
+    trCopy.textContent = copied ? "copied" : "copy failed";
+    setTimeout(() => { trCopy.textContent = "copy"; }, 1400);
+  });
+
+  // ---- the translator's text channel ----
+
+  function growTranslation() {
+    trInput.style.height = "auto";
+    trInput.style.height = Math.min(trInput.scrollHeight, 140) + "px";
+  }
+
+  async function sayTranslation() {
+    const text = trInput.value.trim();
+    const bytes = new TextEncoder().encode(text).length;
+
+    if (!text || trSend.disabled) return;
+
+    if (bytes > TR_MAX_BYTES) {
+      show(trSayNote, `the sentence is ${bytes} bytes; the board takes ${TR_MAX_BYTES}`);
+      return;
+    }
+
+    trSend.disabled = true;
+    show(trSayNote, "");
+
+    try {
+      const res = await post("/api/translate/say", text);
+
+      if (!res.ok) {
+        const why = await res.json().catch(() => ({}));
+        show(trSayNote, why.error || "the sentence was refused");
+        return;
+      }
+
+      trInput.value = "";
+      growTranslation();
+      await readApp();
+      poll();
+    } catch (err) {
+      show(trSayNote, "the sentence did not reach the board: " + err.message);
+    } finally {
+      trSend.disabled = !online || trBusy;
+    }
+  }
+
+  trInput.addEventListener("input", growTranslation);
+  trInput.addEventListener("keydown", (event) => {
+    // `isComposing` keeps the Enter that ends a Chinese IME candidate from
+    // sending a sentence that is still being composed.
+    if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      sayTranslation();
+    }
+  });
+  trCompose.addEventListener("submit", (event) => {
+    event.preventDefault();
+    sayTranslation();
+  });
+
+  async function readApp() {
+    const res = await fetch("/api/app", { cache: "no-store" });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    applyApp(await res.json());
+  }
+
+  async function choose(name) {
+    if (!name || (name === appName && !appPending)) return;
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const res = await post("/api/app", name);
+        if (!res.ok) {
+          const why = await res.json().catch(() => ({}));
+          note(why.error || "the page was refused");
+          return;
+        }
+        poll();
+        return;
+      } catch (err) {
+        if (attempt === 0) {
+          /* A browser can reuse a keep-alive the board has just purged; the
+           * request usually lands on the next one. */
+          await new Promise((resolve) => setTimeout(resolve, 250));
+          continue;
+        }
+
+        /* The reply can be lost after the board took the request: ask which
+         * page is up before telling the person it did not change. */
+        try {
+          await readApp();
+          if (appName === name) {
+            poll();
+            return;
+          }
+        } catch (ignored) {
+          /* The board is not answering; the note below says so. */
+        }
+
+        note("the page did not change: " + err.message);
+        poll();
+        return;
+      }
+    }
+  }
+
+  function reach(ok, why) {
+    const was = online;
+
+    if (ok) {
+      dot.classList.add("on");
+      where.textContent = location.host + (version ? " · " + version : "");
+      dot.title = ["online", where.textContent, why].filter(Boolean).join(" · ");
+      dot.setAttribute("aria-label", "connected");
+      // A page that was put down while the board was away comes back to it; the
+      // dot alone says so only to someone looking at the dot.
+      if (!was && log.children.length) announce("the board is back");
+    } else {
+      dot.classList.remove("on");
+      // The address is still the address even when nothing answers it, and
+      // "offline" first because the host is what an ellipsis takes.
+      where.textContent = "offline · " + (location.host || "the board");
+      dot.title = ["offline", why].filter(Boolean).join(" · ");
+      dot.setAttribute("aria-label", "not connected");
+    }
+    online = ok;
+  }
+
+  function schedule(ms) {
+    clearTimeout(timer);
+    if (document.hidden) return;
+    timer = setTimeout(poll, ms);
+  }
+
+  async function poll() {
+    if (polling) return;
+    polling = true;
+
+    let next = busy ? BUSY_MS : IDLE_MS;
+
+    try {
+      const res = await fetch("/api/rows?since=" + since, { cache: "no-store" });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+
+      const body = await res.json();
+
+      if (body.cursor < since) {
+        // The board restarted under this page: its counter went back to zero.
+        for (const node of [...log.children]) node.remove();
+        since = 0;
+        live = null;
+        hold(false);
+        note("the board restarted");
+      }
+
+      // One gap is one line. The same sentence on every poll is the rest of
+      // the answer painted over with the warning.
+      if (body.lost) {
+        const text = "the board's buffer wrapped before this page read it; the turn may be incomplete";
+        const last = log.lastElementChild;
+        if (!last || last.textContent !== text)
+          note(text);
+      }
+
+      for (const row of body.rows) feed(row);
+      since = body.cursor;
+
+      if (body.lost || body.more)
+        next = CATCH_MS;
+
+      await readApp();
+      if (appName !== "tui" || appPending)
+        next = BUSY_MS;
+
+      // The state reply is the authority on whether the composer should be
+      // open, because a page that attached mid-turn missed the opening rows.
+      if (body.busy) hold(true);
+      else if (!live) hold(false);
+
+      reach(true);
+    } catch (err) {
+      reach(false, "the board did not answer");
+      next = RETRY_MS;
+    } finally {
+      polling = false;
+      schedule(next);
+    }
+  }
+
+  async function post(path, text) {
+    return fetch(path, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain; charset=utf-8" },
+      body: text || ""
+    });
+  }
+
+  function clearImage() {
+    pendingImage = null;
+    if (thumb.src) URL.revokeObjectURL(thumb.src);
+    thumb.removeAttribute("src");
+    chip.hidden = true;
+  }
+
+  function compress(img) {
+    let scale = 1;
+    const edge = Math.max(img.naturalWidth, img.naturalHeight);
+    if (edge > 1280) scale = 1280 / edge;
+    let quality = 0.85;
+
+    const once = () => new Promise((resolve, reject) => {
+      const w = Math.max(1, Math.round(img.naturalWidth * scale));
+      const h = Math.max(1, Math.round(img.naturalHeight * scale));
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      const pen = canvas.getContext("2d");
+      if (!pen) {
+        reject(new Error("this browser cannot prepare an image"));
+        return;
+      }
+      pen.drawImage(img, 0, 0, w, h);
+      canvas.toBlob((blob) => resolve(blob), "image/jpeg", quality);
+    });
+
+    const step = async () => {
+      for (let attempt = 0; attempt < 8; attempt++) {
+        const blob = await once();
+        if (!blob) throw new Error("the image could not be prepared");
+        if (blob.size >= 512 && blob.size <= FRAME_MAX) return blob;
+        if (blob.size < 512) throw new Error("the image is too small to send");
+        if (quality > 0.5) quality -= 0.15;
+        else scale *= 0.75;
+      }
+      throw new Error("the image is still larger than 128 KiB");
+    };
+
+    return step();
+  }
+
+  function takeFile(file) {
+    if (!file || busy) return;
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      compress(img).then((blob) => {
+        clearImage();
+        pendingImage = blob;
+        thumb.src = URL.createObjectURL(blob);
+        chip.hidden = false;
+      }).catch((err) => note(err.message || "the image could not be prepared"));
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      note("that file is not an image this page can read");
+    };
+    img.src = url;
+  }
+
+  async function ask() {
+    const image = pendingImage;
+    let text = field.value.trim();
+    if (appName !== "tui" || appPending) return;
+    if ((!text && !image) || busy || waiting) return;
+    if (!text) text = "What is in this image?";
+
+    const bytes = new TextEncoder().encode(text).length;
+    if (bytes > MAX_BYTES) {
+      note(`the question is ${bytes} bytes; one frame carries ${MAX_BYTES}`);
+      return;
+    }
+
+    const shot = image ? URL.createObjectURL(image) : "";
+
+    field.value = "";
+    grow();
+    count();
+
+    asked = text;
+    waiting = turn(text, "", shot);
+    waiting.timed = true;
+    hold(true);
+    follow(true);
+
+    const undo = (why) => {
+      if (waiting) waiting.node.remove();
+      waiting = null;
+      hold(false);
+      field.value = text;
+      asked = "";
+      if (shot) URL.revokeObjectURL(shot);
+      grow();
+      count();
+      note(why);
+    };
+
+    try {
+      if (image) {
+        const up = await fetch("/api/image", {
+          method: "POST",
+          headers: { "Content-Type": "image/jpeg" },
+          body: image
+        });
+        if (!up.ok) {
+          const why = await up.json().catch(() => ({}));
+          undo(why.error || "the image was refused");
+          return;
+        }
+      }
+
+      const res = await post(image ? "/api/ask?image=1" : "/api/ask", text);
+
+      if (!res.ok) {
+        const why = await res.json().catch(() => ({}));
+        undo(why.error || "the board refused (" + res.status + ")");
+        return;
+      }
+
+      clearImage();
+
+      // The board takes the question on its own loop; the next read draws it.
+      poll();
+    } catch (err) {
+      undo("the board did not answer: " + err.message);
+    }
+  }
+
+  async function stop() {
+    if (!busy) return;
+    try {
+      await post("/api/cancel");
+      poll();
+    } catch (err) {
+      note("the stop did not reach the board: " + err.message);
+    }
+  }
+
+  // ---- the field ----
+
+  function grow() {
+    field.style.height = "auto";
+    field.style.height = Math.min(field.scrollHeight, 168) + "px";
+  }
+
+  function count() {
+    const bytes = new TextEncoder().encode(field.value).length;
+    hint.textContent = bytes > MAX_BYTES * 0.75
+      ? bytes + " / " + MAX_BYTES + " bytes"
+      : "Enter to send · Shift+Enter for a new line · paste an image";
+    hint.style.color = bytes > MAX_BYTES ? "var(--alarm)" : "";
+  }
+
+  field.addEventListener("input", () => { grow(); count(); });
+
+  // A suggested question from the first-run welcome: it fills the composer
+  // rather than sending, so the person still owns the words before they go.
+  document.querySelectorAll("#hero-tries .try").forEach((b) => {
+    b.addEventListener("click", () => {
+      if (appName !== "tui" || appPending) return;
+      field.value = b.textContent;
+      grow();
+      count();
+      field.focus();
+    });
+  });
+
+  $("attach").addEventListener("click", () => fileInput.click());
+  fileInput.addEventListener("change", () => {
+    const file = fileInput.files && fileInput.files[0];
+    fileInput.value = "";
+    if (file) takeFile(file);
+  });
+  $("unchip").addEventListener("click", clearImage);
+
+  document.addEventListener("paste", (event) => {
+    const items = event.clipboardData && event.clipboardData.items;
+    if (!items) return;
+    for (const item of items) {
+      if (item.type && item.type.indexOf("image/") === 0) {
+        const file = item.getAsFile();
+        if (!file) continue;
+        event.preventDefault();
+        takeFile(file);
+        return;
+      }
+    }
+  });
+
+  field.addEventListener("keydown", (event) => {
+    // `isComposing` keeps the Enter that ends a Chinese IME candidate from
+    // sending the half-typed question.
+    if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      ask();
+    }
+  });
+
+  form.addEventListener("submit", (event) => { event.preventDefault(); ask(); });
+  stopBtn.addEventListener("click", stop);
+  $("apps").addEventListener("click", (event) => {
+    const btn = event.target.closest("button");
+    if (btn) choose(btn.dataset.app);
+  });
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) clearTimeout(timer);
+    else poll();
+  });
+
+  // The debug pages are served only by a debug build; their links stay hidden
+  // until a fetch finds them, so a shipped board has no dead ends and a debug
+  // board has the full nav.
+  function probeNav() {
+    document.querySelectorAll("header a[data-probe]").forEach((a) => {
+      fetch(a.getAttribute("href"), { cache: "no-store" })
+        .then((res) => { if (res.ok) a.hidden = false; })
+        .catch(() => {});
+    });
+  }
+
+  // ---- first paint ----
+
+  async function start() {
+    probeNav();
+    try {
+      const state = await (await fetch("/api/state", { cache: "no-store" })).json();
+      version = state.version || "";
+      hold(!!state.busy);
+      await readApp();
+      reach(true);
+    } catch (err) {
+      reach(false, "the board did not answer");
+    }
+
+    count();
+    if (matchMedia("(pointer: fine)").matches) field.focus();
+    poll();
+  }
+
+  start();
+})();
+</script>
+<script>
+(function () {
+  "use strict";
+  var pane = document.getElementById("modlog");
+  var linesEl = document.getElementById("modlines");
+  var bootEl = document.getElementById("bootlines");
+  var phaseEl = document.getElementById("modphase");
+  var tabsEl = document.getElementById("modtabs");
+  var tagEl = document.getElementById("modtag");
+  var levelEl = document.getElementById("modlevel");
+  var searchEl = document.getElementById("modsearch");
+  var toggle = document.getElementById("log-toggle");
+
+  /* One stream, one clock.
+   *
+   * Every line the board writes - the loop's, the socket's, the speaker's, the
+   * ASR and TTS modules' - reaches `/api/log` in the order it was written, with
+   * the moment and the level. The module tabs filter that stream; they are not
+   * second reads. The ASR and TTS rings still exist for their own pages, and
+   * reading them here would draw the same line twice, once under `AGENT` and
+   * once under the module that wrote it.
+   *
+   * The phase, the microphone meters and the playback rhythm come from the
+   * module endpoints' metadata. They are readings, not lines: a reader that
+   * wants them is not asking for the ring. */
+  var SOURCE = "/api/log";
+  var STATUS = [
+    { name: "ASR", url: "/api/asr" },
+    { name: "TTS", url: "/api/tts" }
+  ];
+  var CHOICES = [
+    { name: "ALL", label: "All" },
+    { name: "AGENT", label: "Agent" },
+    { name: "VOICE", label: "Voice" },
+    { name: "ASR", label: "ASR" },
+    { name: "TTS", label: "TTS" },
+    { name: "NET", label: "Net" },
+    { name: "BOOT", label: "Boot" }
+  ];
+
+  /* The module a line belongs to, read from the tag its writer already put in
+   * front of it. A tag the table has not seen stays with the agent rather than
+   * disappearing from every tab. */
+  var VOICE = { voice: 1, player: 1, speaker: 1, capture: 1, mic: 1,
+                ear: 1, mouth: 1, chat: 1, es7243e: 1 };
+  var NET = { ws: 1, link: 1, dns: 1, connect: 1, tls: 1, socket: 1, http: 1,
+              httpd: 1, wifi: 1, net: 1, netif: 1, esp_netif: 1, mdns: 1,
+              dhcp: 1, dhcps: 1, phy_init: 1, wpa_supplicant: 1,
+              esp_wifi: 1, esp_http_client: 1, "esp-tls": 1, lwip: 1,
+              websocket_client: 1, esp_websocket_client: 1,
+              "esp-x509-crt-bundle": 1, "esp-tls-crypto": 1, "tcpip_adapter": 1,
+              wifi_init: 1, esp_netif_handlers: 1, esp_eth: 1 };
+
+  /* The raw tag in front of the colon: `camera`, `view`, `esp-tls`, ... It is
+   * the module's own name, while `moduleOf` is only the tab it belongs to. */
+  function tagOf(text) {
+    var m = /^([A-Za-z0-9_.-]+):/.exec(text || "");
+    return m ? m[1].toLowerCase() : "";
+  }
+
+  function moduleOf(text) {
+    var tag = tagOf(text);
+
+    if (tag === "asr") return "ASR";
+    if (tag === "tts") return "TTS";
+    if (/^link over tcp\b/.test(text || "")) return "NET";
+    if (VOICE[tag] === 1) return "VOICE";
+    if (NET[tag] === 1) return "NET";
+    return "AGENT";
+  }
+
+  var phases = { ASR: "…", TTS: "…" };
+  var tabs = {};
+  var filter = "ALL";
+  var tagFilter = "";
+  var levelFilter = "";
+  var search = "";
+  var tags = {};
+  var open = false;
+  var busy = false;
+  var paused = false;
+  var stick = true;
+  var cursor = 0;
+  var lineErr = "";
+
+  linesEl.addEventListener("scroll", function () {
+    stick = linesEl.scrollTop + linesEl.clientHeight >= linesEl.scrollHeight - 24;
+  });
+
+  function pad(n, width) {
+    var s = String(n);
+
+    while (s.length < width)
+      s = "0" + s;
+    return s;
+  }
+
+  /* The board's clock, not the phone's: `t` is milliseconds since the board
+   * booted, which is the only clock every module shares. */
+  function clock(ms) {
+    var s = Math.floor(ms / 1000);
+
+    return pad(Math.floor(s / 60), 2) + ":" + pad(s % 60, 2) + "." +
+           pad(ms % 1000, 3);
+  }
+
+  /* The board's wall second plus the line's sub-second: once the clock has a
+   * fix every live line carries one, and the page shows the calendar time the
+   * debugger can match against an event. Before a fix, `w` is 0 and the boot
+   * millisecond is all there is. */
+  function wallClock(w, ms) {
+    var d = new Date(w * 1000 + (typeof ms === "number" ? ms % 1000 : 0));
+
+    return pad(d.getHours(), 2) + ":" + pad(d.getMinutes(), 2) + ":" +
+           pad(d.getSeconds(), 2) + "." + pad(d.getMilliseconds(), 3);
+  }
+
+  function paintPhase() {
+    var text = "ASR " + phases.ASR + "  ·  TTS " + phases.TTS;
+
+    if (lineErr)
+      text += "  ·  log " + lineErr;
+    phaseEl.textContent = text;
+  }
+
+  function put(id, text, hot) {
+    var el = document.getElementById(id);
+    el.textContent = text;
+    el.className = hot ? "hot" : "";
+  }
+
+  function putLoss(id, value) {
+    var el = document.getElementById(id);
+    el.textContent = String(value);
+    el.className = value > 0 ? "bad" : "";
+  }
+
+  function paintMeters(m) {
+    if (!m)
+      return;
+    var live = !!m.live;
+    var mic = { off: "off", listening: "listen", recording: "rec" };
+    var speech = m.vad === "speech";
+    put("m-mic", mic[m.mic] || m.mic || "—", m.mic === "recording");
+    put("m-vad", !live ? "—" : (speech ? "speech" : "silence"), live && speech);
+    put("m-lvl", live ? String(m.level) : "—", false);
+    put("m-floor", live ? String(m.floor) : "—", false);
+    put("m-thr", live ? (m.thr0 + "/" + m.thr1 + " · " + m.t1 + "/" + m.t0 + "ms") : "—", false);
+    var pct = 0;
+    if (live && typeof m.level === "number")
+      pct = Math.max(0, Math.min(100, (m.level + 70) * (100 / 70)));
+    var bar = document.getElementById("m-bar");
+    bar.style.width = pct + "%";
+    bar.className = speech && live ? "hot" : "";
+  }
+
+  /* The playback rhythm, which the log line only prints once a second: the ring
+   * against its budget, and the ways a sound arrives late or not at all. */
+  function paintPlay(m) {
+    if (!m || typeof m.ring_ms !== "number")
+      return;
+    put("p-ring", String(m.ring_ms), false);
+    put("p-budget", String(m.budget_ms), false);
+    putLoss("p-under", m.underruns || 0);
+    putLoss("p-skip", m.skipped || 0);
+    putLoss("p-drop", m.dropped || 0);
+    putLoss("p-jump", m.jump || 0);
+  }
+
+  /* The tag already names ASR and TTS, so the line does not repeat it. A voice
+   * sub-module keeps its word: `speaker` and `player` are different places to
+   * look, and the tag is only `VOICE`. */
+  function bodyOf(mod, text) {
+    if (mod !== "ASR" && mod !== "TTS")
+      return text;
+    var m = /^[A-Za-z0-9_.-]+:\s?/.exec(text);
+    return m ? text.slice(m[0].length) : text;
+  }
+
+  /* The tag select grows as the board writes: a module that starts logging
+   * becomes selectable without a page reload. */
+  function noteTag(raw) {
+    if (!raw || tags[raw])
+      return;
+    tags[raw] = true;
+    var opt = document.createElement("option");
+    opt.value = raw;
+    opt.textContent = raw;
+    tagEl.appendChild(opt);
+    tagEl.value = tagFilter;
+  }
+
+  var LEVEL_RANK = { debug: 3, info: 2, warn: 1, error: 0 };
+
+  function levelOk(level) {
+    if (!levelFilter)
+      return true;
+    var want = LEVEL_RANK[levelFilter];
+    var got = LEVEL_RANK[level];
+    return got === undefined ? true : got >= want;
+  }
+
+  function matches(line) {
+    if (tagFilter && (line.dataset.tag || "") !== tagFilter)
+      return false;
+    if (search && (line.textContent || "").toLowerCase().indexOf(search) < 0)
+      return false;
+    return true;
+  }
+
+  function lineWanted(line) {
+    var mod = line.dataset.mod || "";
+    var level = line.dataset.lv || "";
+
+    /* `LOG` is the ring's marker that it lost lines. It belongs to no module and
+     * stays visible in every tab, or the tab a reader is on would be the one
+     * place the loss cannot be seen. */
+    if (mod === "LOG")
+      return true;
+    if (filter !== "ALL" && filter !== mod)
+      return false;
+    if (!levelOk(level))
+      return false;
+    return matches(line);
+  }
+
+  function bootWanted(line) {
+    return levelOk(line.dataset.lv || "") && matches(line);
+  }
+
+  function add(level, text, ms, force, tag, w) {
+    var mod = force || moduleOf(text);
+    var raw = tag || tagOf(text);
+    var line = document.createElement("div");
+    line.className = level || "";
+    line.dataset.mod = mod;
+    line.dataset.lv = level || "";
+    line.dataset.tag = raw;
+    noteTag(raw);
+    line.hidden = !lineWanted(line);
+    if (typeof ms === "number") {
+      var at = document.createElement("span");
+      at.className = "at";
+      at.textContent = (typeof w === "number" && w > 0 ? wallClock(w, ms)
+                                                      : clock(ms)) + " ";
+      if (typeof w === "number" && w > 0)
+        at.title = new Date(w * 1000).toLocaleString();
+      line.appendChild(at);
+    }
+    var tag = document.createElement("span");
+    tag.className = "src";
+    tag.textContent = mod + " ";
+    line.appendChild(tag);
+    line.appendChild(document.createTextNode(bodyOf(mod, text || "")));
+    linesEl.appendChild(line);
+    while (linesEl.childElementCount > 500)
+      linesEl.removeChild(linesEl.firstElementChild);
+    if (stick)
+      linesEl.scrollTop = linesEl.scrollHeight;
+  }
+
+  function applyFilter() {
+    for (var i = 0; i < linesEl.children.length; i++)
+      linesEl.children[i].hidden = !lineWanted(linesEl.children[i]);
+    for (var j = 0; j < bootEl.children.length; j++) {
+      var boot = bootEl.children[j];
+      if (boot.dataset.lv)
+        boot.hidden = !bootWanted(boot);
+    }
+  }
+
+  function setFilter(name) {
+    filter = name;
+    for (var key in tabs)
+      tabs[key].setAttribute("aria-pressed", key === filter ? "true" : "false");
+
+    var boot = name === "BOOT";
+    linesEl.hidden = boot;
+    bootEl.hidden = !boot;
+    if (boot) {
+      if (open)
+        loadBoot();
+    } else {
+      applyFilter();
+    }
+    try { localStorage.setItem("knot-modlog-src", filter); } catch (e) {}
+  }
+
+  function buildTabs() {
+    for (var i = 0; i < CHOICES.length; i++) {
+      (function (choice) {
+        var b = document.createElement("button");
+        b.type = "button";
+        b.className = "modtab ghost";
+        b.textContent = choice.label;
+        b.addEventListener("click", function () { setFilter(choice.name); });
+        tabsEl.appendChild(b);
+        tabs[choice.name] = b;
+      })(CHOICES[i]);
+    }
+  }
+
+  /* The boot the RAM ring has forgotten. It is read when the tab is chosen,
+   * and choosing it again rereads: `boot.log` grows slowly, and the pane is a
+   * record, not a live tail. */
+  function loadBoot() {
+    bootEl.textContent = "";
+    var wait = document.createElement("p");
+    wait.className = "quiet";
+    wait.textContent = "reading the boot log…";
+    bootEl.appendChild(wait);
+
+    fetch("/api/boot", { cache: "no-store" })
+      .then(function (response) {
+        if (!response.ok)
+          throw new Error("HTTP " + response.status);
+        return response.json();
+      })
+      .then(function (body) {
+        bootEl.textContent = "";
+        var lines = body.lines || [];
+        if (!lines.length) {
+          var quiet = document.createElement("p");
+          quiet.className = "quiet";
+          quiet.textContent = body.why || "no boot log on this volume";
+          bootEl.appendChild(quiet);
+          return;
+        }
+        var head = document.createElement("p");
+        head.className = "boothead";
+        head.textContent = "boot.log · the reset and the boot before it · " +
+                           Math.round(body.size / 1024) + " KB";
+        bootEl.appendChild(head);
+        for (var i = 0; i < lines.length; i++) {
+          var line = document.createElement("div");
+          line.className = lines[i].lv || "";
+          line.dataset.lv = lines[i].lv || "";
+          line.dataset.tag = lines[i].tag || tagOf(lines[i].text || "");
+          noteTag(line.dataset.tag);
+          if (typeof lines[i].t === "number" && lines[i].t > 0) {
+            var at = document.createElement("span");
+            at.className = "at";
+            at.textContent = clock(lines[i].t) + " ";
+            line.appendChild(at);
+          }
+          var tag = document.createElement("span");
+          tag.className = "src";
+          tag.textContent = "BOOT ";
+          line.appendChild(tag);
+          line.appendChild(document.createTextNode(lines[i].text || ""));
+          bootEl.appendChild(line);
+        }
+        applyFilter();
+        /* The reset header is the first line of the record and the reason a
+         * person opened this tab; the pane starts there, not at the oldest
+         * line of the boot before it. */
+        bootEl.scrollTop = 0;
+      })
+      .catch(function (err) {
+        bootEl.textContent = "";
+        var quiet = document.createElement("p");
+        quiet.className = "quiet";
+        quiet.textContent = "the boot log did not arrive (" + err + ")";
+        bootEl.appendChild(quiet);
+      });
+  }
+
+  function pullLines() {
+    return fetch(SOURCE + "?since=" + cursor, { cache: "no-store" })
+      .then(function (response) {
+        if (!response.ok)
+          throw new Error("HTTP " + response.status);
+        return response.json();
+      })
+      .then(function (body) {
+        if (body.lost)
+          add("warn", "--- earlier lines were dropped ---", null, "LOG");
+        var lines = body.lines || [];
+        for (var i = 0; i < lines.length; i++)
+          add(lines[i].lv, lines[i].text || "", lines[i].t, null,
+              lines[i].tag, lines[i].w);
+        if (typeof body.cursor === "number")
+          cursor = body.cursor;
+        lineErr = "";
+      })
+      .catch(function (err) {
+        lineErr = String(err);
+      });
+  }
+
+  function pullStatus(src) {
+    return fetch(src.url + "?meta=1", { cache: "no-store" })
+      .then(function (response) {
+        if (!response.ok)
+          throw new Error("HTTP " + response.status);
+        return response.json();
+      })
+      .then(function (body) {
+        phases[src.name] = body.phase || "idle";
+        if (body.meters)
+          paintMeters(body.meters);
+        if (body.meter)
+          paintPlay(body.meter);
+      })
+      .catch(function (err) {
+        phases[src.name] = String(err);
+      });
+  }
+
+  function tick() {
+    if (!open || busy || paused)
+      return;
+    if (document.hidden) {
+      setTimeout(tick, 1000);
+      return;
+    }
+    busy = true;
+    var work = [pullLines()];
+    for (var i = 0; i < STATUS.length; i++)
+      work.push(pullStatus(STATUS[i]));
+    Promise.all(work).then(function () {
+      paintPhase();
+      busy = false;
+      if (open)
+        setTimeout(tick, 400);
+    }, function () {
+      busy = false;
+    });
+  }
+
+
+  function setOpen(on) {
+    open = on;
+    pane.hidden = !on;
+    toggle.setAttribute("aria-pressed", on ? "true" : "false");
+    try { localStorage.setItem("knot-modlog", on ? "1" : "0"); } catch (e) {}
+    if (on) {
+      if (filter === "BOOT" && !bootEl.childElementCount)
+        loadBoot();
+      tick();
+    }
+  }
+
+  var pauseBtn = document.getElementById("modpause");
+
+  function setPaused(on) {
+    paused = on;
+    pauseBtn.setAttribute("aria-pressed", on ? "true" : "false");
+    pauseBtn.textContent = on ? "resume" : "Pause";
+    if (!on)
+      tick();
+  }
+
+  pauseBtn.addEventListener("click", function () { setPaused(!paused); });
+
+  toggle.addEventListener("click", function () { setOpen(!open); });
+  document.getElementById("modclose").addEventListener("click", function () { setOpen(false); });
+  document.getElementById("modclear").addEventListener("click", function () {
+    linesEl.textContent = "";
+    bootEl.textContent = "";
+  });
+  tagEl.addEventListener("change", function () {
+    tagFilter = this.value || "";
+    applyFilter();
+    try { localStorage.setItem("knot-modlog-tag", tagFilter); } catch (e) {}
+  });
+  levelEl.addEventListener("change", function () {
+    levelFilter = this.value || "";
+    applyFilter();
+    try { localStorage.setItem("knot-modlog-level", levelFilter); } catch (e) {}
+  });
+  searchEl.addEventListener("input", function () {
+    search = this.value.trim().toLowerCase();
+    applyFilter();
+  });
+
+  buildTabs();
+  try { filter = localStorage.getItem("knot-modlog-src") || "ALL"; } catch (e) { filter = "ALL"; }
+  if (!tabs[filter])
+    filter = "ALL";
+  try { tagFilter = localStorage.getItem("knot-modlog-tag") || ""; } catch (e) { tagFilter = ""; }
+  try { levelFilter = localStorage.getItem("knot-modlog-level") || ""; } catch (e) { levelFilter = ""; }
+  tagEl.value = tagFilter;
+  levelEl.value = levelFilter;
+  setFilter(filter);
+
+  /* The panel is the debug build's: `/api/log`, `/api/asr`, `/api/tts` and
+   * `/api/boot` are registered together under CONFIG_KNOT_WEB_DEBUG, so a
+   * shipped board has none of them. Probe the stream once and only then put
+   * the button on the page; where the route is absent the button, the panel,
+   * its timer and the 404s its status line would print all stay out. The probe
+   * already carries the newest lines, so they are drawn rather than read a
+   * second time. */
+  function revealLog() {
+    var wasOpen = false;
+
+    try { wasOpen = localStorage.getItem("knot-modlog") === "1"; } catch (e) {}
+    toggle.hidden = false;
+    setOpen(wasOpen);
+    paintPhase();
+  }
+
+  fetch(SOURCE + "?since=0", { cache: "no-store" })
+    .then(function (response) {
+      if (!response.ok)
+        throw new Error("HTTP " + response.status);
+      return response.json();
+    })
+    .then(function (body) {
+      var lines = body.lines || [];
+
+      if (body.lost)
+        add("warn", "--- earlier lines were dropped ---", null, "LOG");
+      for (var i = 0; i < lines.length; i++)
+        add(lines[i].lv, lines[i].text || "", lines[i].t, null,
+            lines[i].tag, lines[i].w);
+      if (typeof body.cursor === "number")
+        cursor = body.cursor;
+      revealLog();
+    })
+    .catch(function (err) {
+      /* 404 is the shipped board saying it has no log to read. Any other
+       * failure may be transient, so the button stays reachable and the next
+       * click tries the stream again. */
+      if (String(err).indexOf("HTTP 404") < 0)
+        revealLog();
+    });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,725 @@
+<!doctype html>
+<!--
+  The board's settings page. One store (the board's NVS), one schema (the keys in
+  `knot-core/src/settings/settings.c`), and this is the editor a person reaches
+  without a cable.
+
+  The first screen is the four things a person came to change - the text model,
+  the voice out, the voice in, and the hour. Everything else is real but rare,
+  and it lives behind "Advanced": a first page that asks for a budget and a log
+  level is a page most people close.
+
+  The person's own facts (name, email, city, language, note) are not device
+  configuration and live on their own page, "about you".
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f7f5ef" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#131211" media="(prefers-color-scheme: dark)">
+<title>XKnot · settings</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --serif: Georgia, "Iowan Old Style", "Times New Roman", "Songti SC",
+             "STSong", "SimSun", serif;
+    --bg: #f7f5ef;
+    --bg-elev: #fdfcf8;
+    --surface: #edeae1;
+    --ink: #1c1a16;
+    --muted: #6d695d;
+    --line: #e3dfd2;
+    --accent: #157f5b;
+    --accent-deep: #0e6244;
+    --alarm: #b3261e;
+    --radius: 14px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #131211;
+      --bg-elev: #1a1916;
+      --surface: #201f1a;
+      --ink: #ece9df;
+      --muted: #98948a;
+      --line: #2d2b24;
+      --accent: #63d4a4;
+      --accent-deep: #8fe6c2;
+      --alarm: #ff8a80;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 16px/1.7 ui-sans-serif, -apple-system, "Segoe UI", "PingFang SC",
+          "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    -webkit-text-size-adjust: 100%;
+    padding-bottom: 84px;
+  }
+  header {
+    position: sticky; top: 0; z-index: 2;
+    display: flex; align-items: center; gap: 12px;
+    padding: calc(10px + env(safe-area-inset-top)) 18px 10px;
+    background: var(--bg);
+    border-bottom: 1px solid var(--line);
+  }
+  .mark { font-family: var(--serif); font-weight: 600; font-size: 19px; letter-spacing: .01em; line-height: 1; }
+  .mark .x { color: var(--accent); }
+  .back { color: var(--muted); text-decoration: none; font-size: 14px; }
+  .spacer { flex: 1; }
+  .back:hover { color: var(--ink); }
+
+  /* The one bar the three board pages share: about you, system monitoring and
+   * settings. It scrolls rather than wraps, so a narrow glass keeps the header
+   * to one line while every item stays reachable. */
+  .tabs {
+    display: flex; gap: 2px;
+    min-width: 0; flex: 0 1 auto;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tabs a {
+    flex: none;
+    padding: 4px 12px;
+    border-radius: 999px;
+    color: var(--muted);
+    text-decoration: none;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .tabs a:hover { color: var(--ink); }
+  .tabs a.active {
+    color: var(--ink);
+    background: var(--surface);
+    font-weight: 600;
+  }
+  main { max-width: 680px; margin: 0 auto; padding: 8px 18px 0; }
+  section {
+    margin: 16px 0 0;
+    background: var(--surface);
+    border-radius: var(--radius);
+    padding: 6px 16px 14px;
+  }
+  h2 {
+    font-family: var(--serif);
+    font-size: 15px; font-weight: 600; letter-spacing: .02em;
+    color: var(--ink); margin: 16px 0 6px;
+  }
+  label {
+    display: block; font-size: 13px; color: var(--muted);
+    margin: 12px 0 4px;
+  }
+  input, select {
+    width: 100%;
+    padding: 10px 12px;
+    font: inherit;
+    color: var(--ink);
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    outline: none;
+  }
+  input:focus, select:focus { border-color: var(--accent); }
+  /* A value under a capability that is off: still stored, not in force. */
+  input:disabled, select:disabled { opacity: .45; }
+  input.bad { border-color: var(--alarm); }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .secret-row { display: flex; gap: 8px; align-items: center; }
+  .secret-row input { flex: 1; min-width: 0; }
+  .clear {
+    flex: none;
+    padding: 8px 12px;
+    font: inherit; font-size: 13px;
+    color: var(--muted);
+    background: transparent;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    cursor: pointer;
+  }
+  .clear:hover { color: var(--ink); }
+  .clear[hidden] { display: none; }
+  .switch { display: flex; align-items: center; gap: 10px; margin: 14px 0 2px; }
+  .switch input { width: 44px; height: 26px; flex: none; accent-color: var(--accent); }
+  .switch span { font-size: 14px; color: var(--ink); }
+  details.advanced { margin: 22px 0 0; border-top: 1px solid var(--line); }
+  details.advanced summary {
+    cursor: pointer; list-style: none;
+    padding: 16px 4px 12px;
+    font-size: 14px; color: var(--muted);
+  }
+  details.advanced summary::-webkit-details-marker { display: none; }
+  details.advanced summary::after { content: " show"; float: right; font-size: 13px; }
+  details.advanced[open] summary::after { content: " hide"; }
+  details.advanced summary:hover { color: var(--ink); }
+  footer {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 2;
+    display: flex; align-items: center; gap: 12px;
+    padding: 12px 18px calc(12px + env(safe-area-inset-bottom));
+    background: var(--bg);
+    border-top: 1px solid var(--line);
+  }
+  footer .status { flex: 1; font-size: 13px; color: var(--muted); }
+  footer .status.bad { color: var(--alarm); }
+  button.primary {
+    padding: 11px 20px;
+    font: inherit; font-weight: 600;
+    color: #fff; background: var(--accent);
+    border: 0; border-radius: 10px;
+  }
+  button.primary:disabled { opacity: .45; }
+</style>
+</head>
+<body>
+<header>
+  <div class="mark"><span class="x">X</span>Knot</div>
+  <a class="back" href="/">← chat</a>
+  <nav class="tabs" aria-label="board">
+    <a href="/about">About you</a>
+    <a href="/persona">Persona</a>
+    <a href="/sys">System monitoring</a>
+    <a href="/settings" class="active" aria-current="page">Settings</a>
+  </nav>
+  <span class="spacer"></span>
+  <a class="back" href="/asr" hidden data-probe>asr</a>
+  <a class="back" href="/tts" hidden data-probe>tts</a>
+</header>
+
+<main id="form"></main>
+
+<footer>
+  <div class="status" id="status">Loading…</div>
+  <button class="primary" id="save" type="button" disabled>Save</button>
+</footer>
+
+<noscript><p>This page needs JavaScript.</p></noscript>
+
+<script>
+(() => {
+  "use strict";
+
+  // The things a person came for. A key not listed anywhere is stored but
+  // never drawn; the page does not invent one. The person's own facts live on
+  // the "about you" page, not here.
+  const PRIMARY = [
+    {
+      title: "Text model",
+      rows: [
+        { key: "llm.base", label: "Endpoint URL", type: "url",
+          placeholder: "https://…/v1/chat/completions" },
+        { key: "llm.model", label: "Model" },
+        { key: "llm.key", label: "API key", type: "password" },
+        { key: "_probe", label: "Test the connection", type: "probe" },
+      ],
+    },
+    {
+      title: "Tools account (XKnot /v1/tools)",
+      rows: [
+        { key: "tools.base", label: "Base URL", type: "url",
+          placeholder: "http://…:8080",
+          hint: "One base and key serve speech synthesis and recognition." },
+        { key: "tools.key", label: "API key", type: "password" },
+      ],
+    },
+    {
+      title: "Speech synthesis (TTS)",
+      rows: [
+        { key: "tts.enable", label: "Enable speech synthesis", type: "switch",
+          hint: "Off: this board never speaks; answers stay text. Independent of speech recognition." },
+        { key: "voice.voice", label: "Voice ID",
+          hint: "The endpoint and key come from the Tools account above." },
+        { key: "voice.format", label: "Codec", type: "select",
+          options: [["pcm", "pcm"]],
+          hint: "pcm is the only body the speech socket speaks." },
+      ],
+    },
+    {
+      title: "Speech recognition (ASR)",
+      rows: [
+        { key: "asr.enable", label: "Enable speech recognition", type: "switch",
+          hint: "Off: the microphone never turns speech into text. Independent of speech synthesis." },
+        { key: "asr.format", label: "Codec", type: "select",
+          options: [["pcm", "pcm"]],
+          hint: "pcm is the only body the speech socket speaks." },
+      ],
+    },
+    {
+      title: "Time zone",
+      rows: [
+        { key: "time.utc_offset", label: "UTC offset", type: "tz",
+          hint: "Follow the network, or pick a zone." },
+      ],
+    },
+  ];
+
+  // Real, rare, and behind one fold. A first screen that asks for a prompt
+  // budget is a first screen most people close.
+  const ADVANCED = [
+    {
+      title: "Network",
+      rows: [
+        { key: "wifi.ssid", label: "Network name" },
+        { key: "wifi.pass", label: "Password", type: "password",
+          hint: "The board reconnects after saving; this page may drop." },
+      ],
+    },
+    {
+      title: "Image model",
+      rows: [
+        { key: "vision.on", label: "Allow looking at the camera", type: "switch",
+          hint: "The endpoint, model and key are the Text model account's." },
+      ],
+    },
+    {
+      /* What the board does with the services, not whether it has them: the
+       * two capability switches are on the first screen, and this section is
+       * the behaviour that sits on top. */
+      title: "Voice behaviour",
+      rows: [
+        { key: "voice.speak", label: "Read answers aloud", type: "switch",
+          hint: "Off while speech synthesis is off: a stored value, not an active one." },
+        { key: "asr.on", label: "Listen continuously", type: "switch",
+          hint: "Turn finished recordings into questions by themselves. Off while recognition is off." },
+        { key: "voice.save", label: "Save voice to file", type: "switch",
+          hint: "Also write the spoken answers to /voice/play/tts.wav." },
+      ],
+    },
+    {
+      title: "Agent & memory",
+      rows: [
+        { key: "agent.budget", label: "Prompt budget (bytes)", type: "number",
+          hint: "20480–131072; empty uses the factory value." },
+        { key: "agent.rounds", label: "Tool rounds", type: "number" },
+        { key: "llm.wait", label: "Model wait (seconds)", type: "number",
+          hint: "Seconds the wire waits for the model's first byte." },
+        { key: "session.idle", label: "Session idle (minutes)", type: "number",
+          hint: "Minutes of silence that seal a session." },
+        { key: "memory.hits", label: "Memory hits (turns)", type: "number",
+          hint: "Retrieved turns one prompt may carry." },
+        { key: "memory.scan", label: "Memory scan (entries)", type: "number",
+          hint: "Index entries one lookup may read." },
+        { key: "skill.author", label: "Author skills", type: "switch",
+          hint: "Let a turn write, append to or remove a skill." },
+      ],
+    },
+    {
+      title: "Log",
+      rows: [
+        { key: "log.level", label: "Level", type: "select",
+          options: [["warn", "warn"], ["info", "info"], ["debug", "debug"], ["error", "error"]] },
+      ],
+    },
+  ];
+
+  const ZONES = [
+    ["", "Follow the network"], ["+08:00", "UTC+8 · China"], ["+09:00", "UTC+9 · Japan/Korea"],
+    ["+07:00", "UTC+7 · Southeast Asia"], ["+05:30", "UTC+5:30 · India"],
+    ["+00:00", "UTC+0 · London"], ["+01:00", "UTC+1 · Central Europe"],
+    ["-05:00", "UTC-5 · US East"], ["-08:00", "UTC-8 · US West"],
+  ];
+
+  const form = document.getElementById("form");
+  const status = document.getElementById("status");
+  const save = document.getElementById("save");
+  const inputs = new Map();   // key -> { el, secret, original, clear }
+
+  function say(text, bad) {
+    status.textContent = text;
+    status.classList.toggle("bad", !!bad);
+  }
+
+  function markBad(key) {
+    for (const [k, slot] of inputs) slot.el.classList.toggle("bad", k === key);
+    const slot = inputs.get(key);
+    if (slot) {
+      slot.el.scrollIntoView({ block: "center", behavior: "smooth" });
+      slot.el.focus({ preventScroll: true });
+    }
+  }
+
+  function rowElement(row) {
+    const wrap = document.createElement("div");
+
+    if (row.type === "probe") {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "clear";
+      button.textContent = "Test connection";
+      button.addEventListener("click", testConnection);
+      const result = document.createElement("div");
+      result.className = "hint";
+      result.id = "probe-result";
+      wrap.append(button, result);
+      return wrap;
+    }
+
+    if (row.type === "switch") {
+      const line = document.createElement("label");
+      line.className = "switch";
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      const word = document.createElement("span");
+      word.textContent = row.label;
+      line.append(box, word);
+      wrap.append(line);
+      if (row.hint) {
+        const hint = document.createElement("div");
+        hint.className = "hint";
+        hint.textContent = row.hint;
+        wrap.append(hint);
+      }
+      inputs.set(row.key, { el: box, secret: false, original: "off", clear: null });
+      return wrap;
+    }
+
+    const label = document.createElement("label");
+    label.textContent = row.label;
+    label.htmlFor = "f-" + row.key;
+
+    let el;
+    let clear = null;
+
+    if (row.type === "select") {
+      el = document.createElement("select");
+      for (const [value, text] of row.options) {
+        const option = document.createElement("option");
+        option.value = value;
+        option.textContent = text;
+        el.append(option);
+      }
+    } else if (row.type === "tz") {
+      el = document.createElement("select");
+      for (const [value, text] of ZONES) {
+        const option = document.createElement("option");
+        option.value = value;
+        option.textContent = text;
+        el.append(option);
+      }
+    } else {
+      el = document.createElement("input");
+      el.type = row.type === "password" ? "password" : "text";
+      if (row.type === "number") el.inputMode = "numeric";
+      if (row.placeholder) el.placeholder = row.placeholder;
+      if (row.key.endsWith(".url") || row.key.endsWith(".base")) el.autocapitalize = "off";
+    }
+
+    el.id = "f-" + row.key;
+
+    if (row.type === "password") {
+      // A secret is never shown again, so it needs a way out: blank means
+      // "keep", and only this button means "remove".
+      const line = document.createElement("div");
+      line.className = "secret-row";
+      clear = document.createElement("button");
+      clear.type = "button";
+      clear.className = "clear";
+      clear.textContent = "Clear";
+      clear.hidden = true;
+      clear.addEventListener("click", () => clearSecret(row.key, clear));
+      line.append(el, clear);
+      wrap.append(label, line);
+    } else {
+      wrap.append(label, el);
+    }
+
+    if (row.hint) {
+      const hint = document.createElement("div");
+      hint.className = "hint";
+      hint.textContent = row.hint;
+      wrap.append(hint);
+    }
+
+    inputs.set(row.key, { el, secret: row.type === "password", original: "", clear });
+    return wrap;
+  }
+
+  function sections(list) {
+    const made = [];
+
+    for (const group of list) {
+      const section = document.createElement("section");
+      const title = document.createElement("h2");
+      title.textContent = group.title;
+      section.append(title);
+      for (const row of group.rows) section.append(rowElement(row));
+      made.push(section);
+    }
+
+    return made;
+  }
+
+  /* What each capability switch owns. A master that is off leaves the values
+   * below it stored - turning it back on restores them - but disables the
+   * rows, so the page says "inactive" instead of showing a knob that would do
+   * nothing. The two lists are separate on purpose: TTS and ASR are
+   * independent, and a board may have exactly one of them. */
+  const DEPENDS = {
+    "tts.enable": ["voice.voice", "voice.format", "voice.speak", "voice.save"],
+    "asr.enable": ["asr.format", "asr.on"],
+  };
+
+  function syncEnabled() {
+    for (const [master, keys] of Object.entries(DEPENDS)) {
+      const slot = inputs.get(master);
+      const on = slot ? slot.el.checked : true;
+      for (const key of keys) {
+        const dep = inputs.get(key);
+        if (dep) dep.el.disabled = !on;
+      }
+    }
+  }
+
+  function build(values) {
+    form.innerHTML = "";
+    inputs.clear();
+
+    for (const section of sections(PRIMARY)) form.append(section);
+
+    const more = document.createElement("details");
+    more.className = "advanced";
+    const summary = document.createElement("summary");
+    summary.textContent = "Advanced";
+    more.append(summary);
+    for (const section of sections(ADVANCED)) more.append(section);
+    form.append(more);
+
+    for (const [key, slot] of inputs) {
+      const value = values[key] ?? "";
+      const el = slot.el;
+
+      if (el.type === "checkbox") {
+        el.checked = value === "on";
+        slot.original = el.checked ? "on" : "off";
+      } else if (slot.secret) {
+        el.value = "";
+        slot.original = value;          // "***" or ""
+        el.placeholder = value === "***" ? "Set — leave blank to keep" : "Not set";
+        if (slot.clear) slot.clear.hidden = value !== "***";
+      } else if (el.tagName === "SELECT") {
+        // A stored value outside the list (an older offset, a custom zone) is
+        // added as its own option rather than silently reset.
+        if (value && ![...el.options].some((o) => o.value === value)) {
+          const option = document.createElement("option");
+          option.value = value;
+          option.textContent = value;
+          el.append(option);
+        }
+        el.value = value;
+        slot.original = value;
+      } else {
+        el.value = value;
+        slot.original = value;
+      }
+    }
+
+    for (const master of Object.keys(DEPENDS)) {
+      const slot = inputs.get(master);
+      if (slot) slot.el.addEventListener("change", syncEnabled);
+    }
+    syncEnabled();
+  }
+
+  async function load(quiet) {
+    if (!quiet) say("Loading…");
+
+    const res = await fetch("/api/config", { cache: "no-store" });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+
+    const body = await res.json();
+    const values = {};
+    for (const row of body.rows) values[row.k] = row.v;
+
+    build(values);
+    if (!quiet) say(body.error ? body.error : "Connected", !!body.error);
+    save.disabled = false;
+
+    return body;
+  }
+
+  function collect() {
+    const params = new URLSearchParams();
+
+    for (const [key, slot] of inputs) {
+      const el = slot.el;
+      let value;
+
+      if (el.type === "checkbox") value = el.checked ? "on" : "off";
+      // A password is bytes, not prose: trimming one would edit a credential.
+      else if (slot.secret) value = el.value;
+      else value = el.value.trim();
+
+      if (slot.secret && (value === "" || value === "***")) continue;
+      if (value === slot.original) continue;
+
+      params.append(key, value);
+    }
+
+    return params;
+  }
+
+  async function clearSecret(key, button) {
+    button.disabled = true;
+    say("Clearing…");
+
+    try {
+      const res = await fetch("/api/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ [key]: "" }).toString(),
+      });
+
+      if (res.status !== 202) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || "HTTP " + res.status);
+      }
+
+      await new Promise((r) => setTimeout(r, 600));
+      await load(true);
+      say("Cleared");
+    } catch (err) {
+      say(err.message || "Could not clear it", true);
+      button.disabled = false;
+    }
+  }
+
+  function failedKey(message) {
+    // The board answers "<key>: refused"; the field is the part before it.
+    const m = /^([a-z0-9._]+):/.exec(String(message || ""));
+    return m && inputs.has(m[1]) ? m[1] : null;
+  }
+
+  async function saveAll() {
+    const params = collect();
+    if ([...params].length === 0) {
+      return true;
+    }
+
+    save.disabled = true;
+    say("Saving…");
+
+    try {
+      const res = await fetch("/api/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: params.toString(),
+      });
+
+      // 202: the loop writes it at the next idle, because the write is flash and
+      // the HTTP task's stack is PSRAM. The page reads the verdict back.
+      if (res.status !== 202) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || "HTTP " + res.status);
+      }
+
+      let verdict = null;
+
+      for (let i = 0; i < 40; i++) {
+        await new Promise((r) => setTimeout(r, 250));
+        verdict = await (await fetch("/api/config", { cache: "no-store" })).json();
+        if (verdict.error) throw new Error(verdict.error);
+        if (!verdict.pending) break;
+      }
+
+      await load(true);
+
+      if (verdict && verdict.pending) say("The board is busy; the save is queued", true);
+      else say("Saved");
+      return true;
+    } catch (err) {
+      const key = failedKey(err.message);
+      if (key) markBad(key);
+      say(err.message || "Save failed", true);
+      save.disabled = false;
+      return false;
+    }
+  }
+
+  /* One minimal request, run by the board between turns: the page has no way to
+   * reach the endpoint itself, and the answer a person needs is "does this key
+   * work", not a conversation. */
+  async function testConnection() {
+    /* Saving rebuilds the form, so the node this writes to is looked up again
+     * afterwards: the one captured before a save belongs to a discarded tree and
+     * a result written there is a result nobody sees. */
+    function result(text) {
+      const out = document.getElementById("probe-result");
+      if (out) out.textContent = text;
+    }
+
+    result("");
+    if (!(await saveAll()))
+      return;
+
+    const res = await fetch("/api/test", { method: "POST" });
+
+    if (res.status !== 202) {
+      say("The test was refused", true);
+      return;
+    }
+
+    say("Testing…");
+    result("Asking the endpoint…");
+
+    for (let i = 0; i < 100; i++) {
+      await new Promise((r) => setTimeout(r, 300));
+      const d = await (await fetch("/api/test", { cache: "no-store" })).json();
+
+      if (!d.running && d.done) {
+        if (d.ok) {
+          say("Connection OK");
+          result("The endpoint answered.");
+        } else {
+          say(d.note || "No answer", true);
+          result(d.note || "No answer");
+        }
+        return;
+      }
+    }
+
+    say("No answer in 30 s", true);
+    result("No answer in 30 seconds.");
+  }
+
+  // A field that changed is a save that has not happened. Without this the page
+  // says "Connected" over a form full of edits, and the only way to learn that
+  // nothing was written is to leave and come back.
+  function edited() {
+    if ([...collect()].length > 0)
+      say("Unsaved changes");
+  }
+
+  form.addEventListener("input", edited);
+  form.addEventListener("change", edited);
+
+  // Enter in a text field is the same as pressing Save: there is no <form> here
+  // to submit, so without this a phone's "go" key does nothing.
+  form.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || event.target.tagName !== "INPUT")
+      return;
+    if (event.metaKey || event.ctrlKey)
+      return;
+    event.preventDefault();
+    saveAll();
+  });
+
+  save.addEventListener("click", () => { saveAll(); });
+
+  // The debug pages are served only by a debug build; their links stay hidden
+  // until a fetch finds them, so a shipped board has no dead ends.
+  function probeNav() {
+    document.querySelectorAll("header a[data-probe]").forEach((a) => {
+      fetch(a.getAttribute("href"), { cache: "no-store" })
+        .then((res) => { if (res.ok) a.hidden = false; })
+        .catch(() => {});
+    });
+  }
+
+  load().catch((err) => say(err.message || "Cannot reach the board", true));
+  probeNav();
+})();
+</script>
+</body>
+</html>

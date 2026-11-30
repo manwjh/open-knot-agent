@@ -1,0 +1,1 @@
+Skills on internal flash, one entry per live skill below. When a request matches an entry, read its body first and follow it: `fs op=read`, path `skills/<name>/SKILL.md`, from byte 0, paging by the bytes read.

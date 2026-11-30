@@ -1,0 +1,13 @@
+# The no-web overlay for the agent image.
+#
+# sdkconfig.defaults ships the board-served chat page (CONFIG_KNOT_WEB=y). This
+# overlay drops it for a build with no HTTP face at all - no chat page embedded,
+# no routes registered - that talks only over the cable. Layered on top the same
+# way the provisioning image's sdkconfig.defaults.ble is:
+#
+#   SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.noweb" idf.py build
+#
+# It is the state a headless board or a strict cable-only bench runs, and the
+# state that proves the web face can be compiled out without touching the core.
+
+CONFIG_KNOT_WEB=n

@@ -1,0 +1,231 @@
+<!doctype html>
+<!--
+  The TTS debug page. It reads the lines the board's TTS module writes and
+  nothing else: there is no second client here. A whole block and a live
+  session both run on the board; this page is how those lines are watched
+  without a cable.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f7f5ef" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#131211" media="(prefers-color-scheme: dark)">
+<title>XKnot · tts</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --serif: Georgia, "Iowan Old Style", "Times New Roman", "Songti SC",
+             "STSong", "SimSun", serif;
+    --bg: #f7f5ef;
+    --bg-elev: #fdfcf8;
+    --surface: #edeae1;
+    --ink: #1c1a16;
+    --muted: #6d695d;
+    --line: #e3dfd2;
+    --accent: #157f5b;
+    --accent-deep: #0e6244;
+    --mine: #e7efe8;
+    --alarm: #b3261e;
+    --typed: #9c5a00;
+    --idle: #b9b4a6;
+    --radius: 14px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #131211;
+      --bg-elev: #1a1916;
+      --surface: #201f1a;
+      --ink: #ece9df;
+      --muted: #98948a;
+      --line: #2d2b24;
+      --accent: #63d4a4;
+      --accent-deep: #8fe6c2;
+      --mine: #18241d;
+      --alarm: #ff8a80;
+      --typed: #f0b429;
+      --idle: #56534b;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 15px/1.6 ui-sans-serif, -apple-system, "Segoe UI", "PingFang SC",
+          "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+  }
+  header {
+    flex: none;
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    padding: calc(10px + env(safe-area-inset-top)) 18px 10px;
+    border-bottom: 1px solid var(--line);
+  }
+  .mark { font-family: var(--serif); font-weight: 600; font-size: 19px; letter-spacing: .01em; line-height: 1; }
+  .mark .x { color: var(--accent); }
+  .back, .gear { color: var(--muted); text-decoration: none; font-size: 14px; }
+  .gear { margin-left: auto; }
+  .gear + .gear { margin-left: 12px; }
+  .back:hover, .gear:hover { color: var(--ink); }
+  .phase {
+    flex: none;
+    margin: 0;
+    padding: 12px 18px 0;
+    color: var(--muted);
+    font: 13px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  .phase strong { color: var(--ink); font-weight: 600; }
+  main {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 8px 18px 18px;
+  }
+  .logbar { display: flex; align-items: center; gap: 8px; }
+  h2 {
+    flex: 1;
+    margin: 8px 0;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: .08em;
+    color: var(--muted);
+  }
+  button {
+    font: inherit;
+    font-size: 13px;
+    color: var(--muted);
+    background: transparent;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 6px 12px;
+    cursor: pointer;
+  }
+  button:hover { color: var(--ink); }
+  #log {
+    flex: 1;
+    margin: 0;
+    overflow: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+    font: 12.5px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    background: var(--surface);
+    border-radius: var(--radius);
+    padding: 12px 14px;
+  }
+  .warn, .error { color: var(--alarm); }
+  .debug { color: var(--muted); }
+  .at { color: var(--muted); margin-right: 8px; font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<header>
+  <div class="mark"><span class="x">X</span>Knot</div>
+  <a class="back" href="/">← chat</a>
+  <a class="gear" href="/asr">asr</a>
+  <a class="gear" href="/settings">settings</a>
+</header>
+<p class="phase" id="phase">State <strong>…</strong></p>
+<p class="phase" id="meter">ring <strong>…</strong></p>
+<main>
+  <div class="logbar">
+    <h2>TTS module log</h2>
+    <button type="button" id="clear">Clear</button>
+  </div>
+  <pre id="log" aria-live="polite"></pre>
+</main>
+<script>
+(function () {
+  "use strict";
+  var logEl = document.getElementById("log");
+  var phaseEl = document.getElementById("phase");
+  var meterEl = document.getElementById("meter");
+  var cursor = 0;
+  var stick = true;
+
+  logEl.addEventListener("scroll", function () {
+    stick = logEl.scrollTop + logEl.clientHeight >= logEl.scrollHeight - 24;
+  });
+
+  document.getElementById("clear").addEventListener("click", function () {
+    logEl.textContent = "";
+  });
+
+  function clock(ms) {
+    var s = Math.floor(ms / 1000);
+    function two(n) { return n < 10 ? "0" + n : String(n); }
+    return two(Math.floor(s / 60)) + ":" + two(s % 60) + "." +
+           ("00" + (ms % 1000)).slice(-3);
+  }
+
+  function add(level, text, ms) {
+    var line = document.createElement("div");
+    line.className = level || "";
+    if (typeof ms === "number") {
+      var at = document.createElement("span");
+      at.className = "at";
+      at.textContent = clock(ms);
+      line.appendChild(at);
+    }
+    line.appendChild(document.createTextNode(text));
+    logEl.appendChild(line);
+    if (stick)
+      logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  /* The live numbers, beside the log: a stream is healthy when the ring sits
+   * near the budget and the three losses stay still. */
+  function show_meter(m) {
+    if (!m) {
+      meterEl.textContent = "";
+      return;
+    }
+    meterEl.innerHTML = "ring <strong></strong> · underrun <strong></strong>" +
+                        " · skipped <strong></strong> · dropped <strong></strong>" +
+                        " · jump <strong></strong>";
+    var v = meterEl.querySelectorAll("strong");
+    v[0].textContent = m.ring_ms + " / " + m.budget_ms + " ms";
+    v[1].textContent = m.underruns;
+    v[2].textContent = m.skipped + " samples";
+    v[3].textContent = m.dropped + " frames";
+    v[4].textContent = m.jump;
+    if (m.wall_ms)
+      meterEl.insertAdjacentHTML("beforeend",
+        " · clock <strong>" + (m.played_ms / m.wall_ms).toFixed(3) + "x</strong>");
+  }
+
+  function tick() {
+    fetch("/api/tts?since=" + cursor, {cache: "no-store"}).then(function (response) {
+      if (!response.ok)
+        throw new Error("HTTP " + response.status);
+      return response.json();
+    }).then(function (body) {
+      phaseEl.innerHTML = "State <strong></strong>";
+      phaseEl.querySelector("strong").textContent = body.phase || "idle";
+      show_meter(body.meter);
+      if (body.lost)
+        add("warn", "--- lines were dropped ---");
+      var lines = body.lines || [];
+      for (var i = 0; i < lines.length; i++)
+        add(lines[i].lv, lines[i].text || "", lines[i].t);
+      if (typeof body.cursor === "number")
+        cursor = body.cursor;
+    }).catch(function (err) {
+      phaseEl.innerHTML = "State <strong></strong>";
+      phaseEl.querySelector("strong").textContent = String(err);
+    });
+  }
+
+  tick();
+  setInterval(tick, 400);
+})();
+</script>
+</body>
+</html>

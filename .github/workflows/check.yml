@@ -1,0 +1,45 @@
+# The host gate, on every pull request with no board attached.
+#
+# `make check` is the same command a person types on a desk: it builds the core
+# from the seeds, runs the host suite, and then the source invariants - no
+# allocator, no libm outside the canvas language, no board named in `src/`, the
+# documentation's links, the link library, the fstool limits, the factory tree,
+# English prose outside the Chinese fixtures, and the log literals.
+#
+# The board's own build and a real turn need a board, a model and a network, so
+# they are not here. A green run means a change to the core is worth flashing.
+
+name: host
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: knot-core
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: make check
+        run: make check
+
+      - name: make lint
+        run: |
+          python3 -m pip install --quiet ruff
+          make lint
+
+      # The other half of a build option: a board that turns the speech path off
+      # links the absent backends instead, and nothing in the host suite runs
+      # them because the suite tests what a board with room does.
+      - name: make check-absent
+        run: make check-absent

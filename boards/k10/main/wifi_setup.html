@@ -1,0 +1,439 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="cache-control" content="no-store">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>XKnot setup</title>
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:#0e1116;color:#e6edf3;font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+main{max-width:520px;margin:0 auto;padding:20px 18px 40px}
+h1{font-size:1.45rem;margin:8px 0 2px;color:#7ee787}
+p{margin:6px 0;color:#9da7b3}
+.card{background:#161b22;border:1px solid #262c36;border-radius:12px;padding:16px;margin:14px 0}
+label{display:block;color:#9da7b3;font-size:.82rem;margin:12px 0 5px}
+input{width:100%;padding:11px 12px;border:1px solid #30363d;border-radius:8px;background:#0d1117;color:#e6edf3;font-size:1rem}
+input:focus{outline:2px solid #238636;border-color:#238636}
+.row{display:flex;gap:8px;align-items:flex-start}
+.field{position:relative;flex:1;min-width:0}
+.field input{width:100%}
+.menu{position:absolute;z-index:20;left:0;right:0;top:calc(100% + 6px);margin:0;padding:4px;list-style:none;background:#161b22;border:1px solid #30363d;border-radius:8px;max-height:min(280px,50vh);overflow:auto;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+.menu[hidden]{display:none}
+.menu li{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:6px;cursor:pointer}
+.menu li:active{background:#21262d}
+.menu .name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.menu .meta{flex:none;color:#8b949e;font-size:.8rem}
+button{border:0;border-radius:8px;padding:11px 14px;font-size:1rem;background:#238636;color:#fff;cursor:pointer}
+button:disabled{background:#30363d;color:#8b949e;cursor:default}
+button.ghost{background:#21262d;color:#c9d1d9}
+button.block{display:block;width:100%;margin-top:10px}
+#nextstep{color:#e6edf3;font-size:1.02rem}
+#nextstep a{color:#7ee787}
+#msg{min-height:22px;margin-top:10px;font-size:.92rem}
+.ok{color:#7ee787}.err{color:#ff7b72}
+details{margin-top:14px;color:#9da7b3;font-size:.88rem}
+summary{cursor:pointer}
+code{background:#0d1117;border:1px solid #262c36;border-radius:6px;padding:2px 5px;color:#e6edf3}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#d29922;margin-right:6px;vertical-align:1px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="title">XKnot setup</h1>
+<p id="lead">Put this board on your Wi-Fi. This page is only available while the board's hotspot is on.</p>
+
+<div class="card">
+  <div id="phaserow"><span class="dot" id="dot"></span><strong id="state" role="status" aria-live="polite">Reading the device…</strong></div>
+  <div id="apfacts">
+    <p style="font-size:.88rem;margin-top:6px">Board hotspot: <code id="apname">—</code></p>
+    <p style="font-size:.88rem">Passphrase: <code id="appass">—</code> &nbsp; Page: <code id="apurl">—</code></p>
+  </div>
+  <div id="joined" hidden>
+    <p id="nextstep"></p>
+    <button id="done" class="block" type="button">Done</button>
+    <button id="change" class="ghost block" type="button">Use a different network</button>
+  </div>
+</div>
+
+<form id="form" class="card" method="POST" action="/api/save">
+  <label for="ssid">Wi-Fi name (SSID)</label>
+  <div class="row">
+    <div class="field">
+      <input id="ssid" name="ssid" maxlength="32" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Choose or type a network name" required>
+      <ul id="aps" class="menu" hidden></ul>
+    </div>
+    <button id="scan" class="ghost" type="button">Scan</button>
+  </div>
+  <label for="pass">Wi-Fi password</label>
+  <input id="pass" name="pass" type="password" maxlength="64" autocomplete="current-password" placeholder="Leave blank if the network is open">
+  <p id="msg" role="status" aria-live="polite"></p>
+  <button id="save" type="submit">Save and connect</button>
+</form>
+
+<details id="hotspotfold" hidden>
+  <summary>This hotspot</summary>
+  <p>Name: <code id="foldap">—</code></p>
+  <p>Passphrase: <code id="foldpass">open network</code></p>
+  <p>Page: <code id="foldurl">http://192.168.44.1</code></p>
+</details>
+
+<details id="help">
+  <summary>Can't connect?</summary>
+  <p>1. Check that the phone is still on <code id="apname2">the board's hotspot</code>.</p>
+  <p>2. Open <code id="apurl2">http://192.168.44.1</code> in the browser.</p>
+  <p>3. The hotspot closes after five minutes with no client and comes back about ten seconds later. A power cycle raises it again too.</p>
+</details>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+
+/* One state object and one renderer. Everything a person sees - the phase line,
+ * the two buttons and their labels, the message under the form - is a function
+ * of these fields, so no path can leave a control in a state the model does not
+ * describe. */
+const S = {
+  phase: 'off',               // off | wait | saving | joining | connected | failed
+  ap: '', pass: '', ip: '', station: '', address: '', target: '',
+  reason: '', code: '',
+  seq: -1, list: [], heard: 0, listOk: true,
+  scanning: false,
+  save: 'idle',               // idle | saving | waiting
+  err: '',
+  change: false,              // the form, after a join, when a person asks for it
+  deadline: 0,
+};
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+/* Every request is bounded: a scan moves the radio's channel and drops this
+ * client, and a fetch with no deadline never settles - the button that made it
+ * would stay disabled for as long as the page is open. */
+async function api(path, opts) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 4000);
+
+  try {
+    const r = await fetch(path, Object.assign({cache: 'no-store', signal: ctl.signal}, opts));
+    if (!r.ok && r.status !== 400)
+      throw new Error('HTTP ' + r.status);
+    return await r.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/* The list is drawn under the field, not handed to a <datalist>: a phone opens
+ * the native picker over the whole screen, and the SSID a person wants is one
+ * tap away here. */
+function renderList(filter) {
+  const menu = $('aps');
+  const q = (filter || '').trim().toLowerCase();
+  const rows = S.list.filter(a => !q || a.ssid.toLowerCase().includes(q));
+
+  menu.innerHTML = '';
+
+  if (!rows.length) {
+    menu.hidden = true;
+    return;
+  }
+
+  rows.forEach(a => {
+    const li = document.createElement('li');
+    const name = document.createElement('span');
+    name.className = 'name';
+    name.textContent = a.ssid;
+    const meta = document.createElement('span');
+    meta.className = 'meta';
+    meta.textContent = a.rssi + ' dBm' + (a.secure ? '' : ' · open');
+    li.append(name, meta);
+    /* Keep the field focused while the finger lands: a blur would hide the list
+     * before the tap became a click. */
+    li.addEventListener('pointerdown', ev => ev.preventDefault());
+    li.addEventListener('click', () => {
+      $('ssid').value = a.ssid;
+      menu.hidden = true;
+    });
+    menu.append(li);
+  });
+
+  menu.hidden = false;
+}
+
+function scanLine() {
+  if (S.scanning)
+    return ['Scanning…', 'ok'];
+  if (!S.listOk)
+    return ['The radio refused the scan; this is the last list it heard.', 'err'];
+  if (S.list.length)
+    return ['Found ' + S.list.length + ' networks; tap a name.', 'ok'];
+  if (S.heard)
+    return [S.heard + ' networks are in range but all are too weak; type the name.', 'err'];
+  return ['No networks found; press Scan for a fresh list, or type the name.', 'err'];
+}
+
+function ui() {
+  /* the phase line */
+  const state = $('state');
+  const code = S.code;
+
+  if (S.phase === 'joining') {
+    state.textContent = 'Connecting to ' + (S.target || 'Wi-Fi') + '…';
+    state.style.color = '#d29922';
+  } else if (S.phase === 'failed') {
+    const why = code === 'auth' ? 'the password was refused'
+              : code === 'not_found' ? 'that network was not there'
+              : code === 'store' ? (S.reason || 'the board could not store those settings')
+              : (S.reason || 'the attempt timed out');
+    state.textContent = code === 'store' ? why : ('Could not join: ' + why);
+    state.style.color = '#ff7b72';
+  } else if (S.phase === 'saving') {
+    state.textContent = 'Saving the network…';
+    state.style.color = '#d29922';
+  } else if (S.phase === 'wait') {
+    state.textContent = 'Waiting for a Wi-Fi network';
+    state.style.color = '#d29922';
+  } else {
+    state.textContent = 'The hotspot is closed';
+    state.style.color = '#8b949e';
+  }
+
+  /* the board's own facts */
+  if (S.ap) { $('apname').textContent = S.ap; $('apname2').textContent = S.ap; }
+  if (S.ip) {
+    const u = 'http://' + S.ip;
+    $('apurl').textContent = u;
+    $('apurl2').textContent = u;
+  }
+  $('appass').textContent = S.pass ? S.pass : 'open network';
+  $('foldpass').textContent = S.pass ? S.pass : 'open network';
+  if (S.ap) $('foldap').textContent = S.ap;
+  if (S.ip) $('foldurl').textContent = 'http://' + S.ip;
+
+  /* A join has one job left: say where to go, then close the hotspot. The form
+   * that got them here is the way to pick a different network, and only then. */
+  const connected = S.phase === 'connected';
+
+  $('title').textContent = connected ? ('Joined ' + (S.station || 'Wi-Fi')) : 'XKnot setup';
+  $('lead').hidden = connected;
+  $('phaserow').hidden = connected;
+  $('apfacts').hidden = connected;
+  $('joined').hidden = !connected;
+  $('form').hidden = connected && !S.change;
+  $('hotspotfold').hidden = !connected;
+  $('help').hidden = connected;
+  $('change').hidden = S.change;
+  $('dot').style.background = S.phase === 'failed' ? '#ff7b72'
+                            : S.phase === 'wait' || S.phase === 'joining' || S.phase === 'saving' ? '#d29922'
+                            : '#8b949e';
+
+  const step = $('nextstep');
+  step.textContent = '';
+  if (connected) {
+    const network = S.station || 'that network';
+    if (S.address) {
+      const a = document.createElement('a');
+      a.href = 'http://' + S.address + '/settings';
+      a.textContent = 'http://' + S.address + '/settings';
+      step.append('Switch this phone to ', network, ', then open ', a, ' to configure the model. Done closes this hotspot.');
+    } else {
+      step.textContent = 'Switch this phone to ' + network + ', then open /settings there. Done closes this hotspot.';
+    }
+  }
+
+  /* the message line: what the last action produced */
+  const [text, cls] = S.scanning ? scanLine()
+                     : S.err ? [S.err, 'err']
+                     : S.save === 'saving' ? ['Saving…', 'ok']
+                     : S.save === 'waiting' ? ['Connecting… the hotspot stays up until the board has an address.', 'ok']
+                     : scanLine();
+  $('msg').textContent = text;
+  $('msg').className = cls;
+
+  /* the two controls, derived and never remembered */
+  $('scan').disabled = S.scanning;
+  $('scan').textContent = S.scanning ? 'Scanning…' : 'Scan';
+
+  $('save').disabled = S.save !== 'idle';
+  $('save').textContent = S.save === 'saving' ? 'Saving…'
+                         : S.save === 'waiting' ? 'Connecting…'
+                         : 'Save and connect';
+}
+
+function applyStatus(d) {
+  if (!d) return;
+  const was = S.phase;
+  S.phase = d.state || 'off';
+  S.ap = d.ap || '';
+  S.pass = d.pass || '';
+  S.ip = d.ip || '';
+  S.station = d.station || '';
+  S.address = d.address || '';
+  S.target = d.target || '';
+  S.reason = d.reason || '';
+  S.code = d.code || '';
+
+  /* A finished attempt releases the form: the person is looking at the reason.
+   * Arriving at connected folds the form; a poll that finds it still connected
+   * leaves a person who asked for a different network where they were. */
+  if (S.phase === 'failed' || S.phase === 'connected')
+    S.save = 'idle';
+  if (S.phase === 'connected' && was !== 'connected')
+    S.change = false;
+
+  ui();
+}
+
+function applyScan(d) {
+  if (!d) return;
+  if (typeof d.seq === 'number') S.seq = d.seq;
+  if (typeof d.heard === 'number') S.heard = d.heard;
+  S.list = Array.isArray(d.list) ? d.list : [];
+  S.listOk = d.ok !== false;
+}
+
+async function status() {
+  try {
+    applyStatus(await api('/api/status'));
+  } catch (e) {
+    /* A join or a scan moves the radio, and this request is the one that dies.
+     * The last phase stays until a request lands; "closed" would be a guess. */
+  }
+}
+
+/* A scan is a request the loop serves. `pending` stays set until that attempt
+ * has published, so this asks and then watches the flag: the response that
+ * files the request is never the answer. */
+async function scan() {
+  if (S.scanning) return;
+
+  S.scanning = true;
+  S.err = '';
+  S.deadline = Date.now() + 12000;
+  ui();
+
+  let pending = true;
+
+  try {
+    const first = await api('/api/scan?fresh=1');
+    applyScan(first);
+    pending = first.pending === true;
+  } catch (e) {}
+  ui();
+
+  while (pending && Date.now() < S.deadline) {
+    await sleep(700);
+    try {
+      const d = await api('/api/scan');
+      applyScan(d);
+      pending = d.pending === true;
+    } catch (e) {}
+    ui();
+  }
+
+  S.scanning = false;
+  renderList($('ssid').value);
+  ui();
+}
+
+async function loadList() {
+  try {
+    let d = await api('/api/scan');
+    applyScan(d);
+
+    const deadline = Date.now() + 12000;
+
+    while (d && d.pending === true && Date.now() < deadline) {
+      await sleep(700);
+      try {
+        d = await api('/api/scan');
+        applyScan(d);
+      } catch (e) {
+        break;
+      }
+    }
+
+    renderList('');
+  } catch (e) {}
+  ui();
+}
+
+$('done').addEventListener('click', async () => {
+  $('done').disabled = true;
+  try { await fetch('/api/done', {method: 'POST'}); } catch (e) {}
+});
+
+$('change').addEventListener('click', () => {
+  S.change = true;
+  $('aps').hidden = true;
+  ui();
+});
+
+$('scan').addEventListener('click', scan);
+
+$('ssid').addEventListener('focus', () => { if (S.list.length) renderList($('ssid').value); });
+$('ssid').addEventListener('click', () => { if (S.list.length) renderList($('ssid').value); });
+$('ssid').addEventListener('input', () => renderList($('ssid').value));
+$('ssid').addEventListener('blur', () => setTimeout(() => { $('aps').hidden = true; }, 150));
+
+$('form').addEventListener('submit', async ev => {
+  ev.preventDefault();
+
+  const ssid = $('ssid').value.trim();
+  const pass = $('pass').value;
+
+  if (!ssid) {
+    S.err = 'A network name is needed.';
+    ui();
+    return;
+  }
+
+  S.err = '';
+  S.save = 'saving';
+  ui();
+
+  try {
+    const d = await api('/api/save', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+      body: new URLSearchParams({ssid, pass})
+    });
+
+    if (!d.ok) {
+      S.save = 'idle';
+      S.err = d.error || 'The save was refused';
+      ui();
+      return;
+    }
+  } catch (e) {
+    S.save = 'idle';
+    S.err = 'The save did not reach the board; try again.';
+    ui();
+    return;
+  }
+
+  S.save = 'waiting';
+
+  /* The attempt has a deadline of its own on the board; this loop ends with it
+   * rather than holding the button forever. */
+  const until = Date.now() + 35000;
+
+  while (Date.now() < until) {
+    await sleep(1500);
+    await status();
+    if (S.phase === 'failed' || S.phase === 'connected')
+      break;
+  }
+
+  if (S.save === 'waiting') S.save = 'idle';
+  ui();
+});
+
+ui();
+status();
+loadList();
+setInterval(status, 5000);
+</script>
+</body>
+</html>

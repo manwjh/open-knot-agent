@@ -1,0 +1,391 @@
+<!doctype html>
+<!--
+  The "about you" page: who this board belongs to. Five facts, one store (the
+  board's NVS), and the same /api/config seam the settings page uses. It is its
+  own page because these are the person's facts, not device configuration, and
+  they are set once rather than tuned.
+
+  The facts are read into the system message (`owner.*` -> the "who you work
+  for" block) and never written by the model; this page and the console are the
+  only writers.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f7f5ef" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#131211" media="(prefers-color-scheme: dark)">
+<title>XKnot · about you</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --serif: Georgia, "Iowan Old Style", "Times New Roman", "Songti SC",
+             "STSong", "SimSun", serif;
+    --bg: #f7f5ef;
+    --bg-elev: #fdfcf8;
+    --surface: #edeae1;
+    --ink: #1c1a16;
+    --muted: #6d695d;
+    --line: #e3dfd2;
+    --accent: #157f5b;
+    --accent-deep: #0e6244;
+    --alarm: #b3261e;
+    --radius: 14px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #131211;
+      --bg-elev: #1a1916;
+      --surface: #201f1a;
+      --ink: #ece9df;
+      --muted: #98948a;
+      --line: #2d2b24;
+      --accent: #63d4a4;
+      --accent-deep: #8fe6c2;
+      --alarm: #ff8a80;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 16px/1.7 ui-sans-serif, -apple-system, "Segoe UI", "PingFang SC",
+          "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    -webkit-text-size-adjust: 100%;
+    padding-bottom: 84px;
+  }
+  header {
+    position: sticky; top: 0; z-index: 2;
+    display: flex; align-items: center; gap: 12px;
+    padding: calc(10px + env(safe-area-inset-top)) 18px 10px;
+    background: var(--bg);
+    border-bottom: 1px solid var(--line);
+  }
+  .mark { font-family: var(--serif); font-weight: 600; font-size: 19px; letter-spacing: .01em; line-height: 1; }
+  .mark .x { color: var(--accent); }
+  .back { color: var(--muted); text-decoration: none; font-size: 14px; }
+  .spacer { flex: 1; }
+  .back:hover { color: var(--ink); }
+
+  /* The one bar the three board pages share: about you, system monitoring and
+   * settings. It scrolls rather than wraps, so a narrow glass keeps the header
+   * to one line while every item stays reachable. */
+  .tabs {
+    display: flex; gap: 2px;
+    min-width: 0; flex: 0 1 auto;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tabs a {
+    flex: none;
+    padding: 4px 12px;
+    border-radius: 999px;
+    color: var(--muted);
+    text-decoration: none;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .tabs a:hover { color: var(--ink); }
+  .tabs a.active {
+    color: var(--ink);
+    background: var(--surface);
+    font-weight: 600;
+  }
+
+  main { max-width: 680px; margin: 0 auto; padding: 8px 18px 0; }
+  section {
+    margin: 16px 0 0;
+    background: var(--surface);
+    border-radius: var(--radius);
+    padding: 6px 16px 16px;
+  }
+  h2 {
+    font-family: var(--serif);
+    font-size: 15px; font-weight: 600; letter-spacing: .02em;
+    color: var(--ink); margin: 16px 0 6px;
+  }
+  label {
+    display: block; font-size: 13px; color: var(--muted);
+    margin: 12px 0 4px;
+  }
+  input, select {
+    width: 100%;
+    padding: 10px 12px;
+    font: inherit;
+    color: var(--ink);
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    outline: none;
+  }
+  input:focus, select:focus { border-color: var(--accent); }
+  input.bad { border-color: var(--alarm); }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  footer {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 2;
+    display: flex; align-items: center; gap: 12px;
+    padding: 12px 18px calc(12px + env(safe-area-inset-bottom));
+    background: var(--bg);
+    border-top: 1px solid var(--line);
+  }
+  footer .status { flex: 1; font-size: 13px; color: var(--muted); }
+  footer .status.bad { color: var(--alarm); }
+  button.primary {
+    padding: 11px 20px;
+    font: inherit; font-weight: 600;
+    color: #fff; background: var(--accent);
+    border: 0; border-radius: 10px;
+  }
+  button.primary:disabled { opacity: .45; }
+</style>
+</head>
+<body>
+<header>
+  <div class="mark"><span class="x">X</span>Knot</div>
+  <a class="back" href="/">← chat</a>
+  <nav class="tabs" aria-label="board">
+    <a href="/about" class="active" aria-current="page">About you</a>
+    <a href="/persona">Persona</a>
+    <a href="/sys">System monitoring</a>
+    <a href="/settings">Settings</a>
+  </nav>
+  <span class="spacer"></span>
+</header>
+
+<main id="form"></main>
+
+<footer>
+  <div class="status" id="status">Loading…</div>
+  <button class="primary" id="save" type="button" disabled>Save</button>
+</footer>
+
+<noscript><p>This page needs JavaScript.</p></noscript>
+
+<script>
+(() => {
+  "use strict";
+
+  // The languages the speech service knows. The owner's language is one of the
+  // ten ASR/TTS both understand; "Follow the speaker" leaves it blank so the
+  // board keeps answering in the language each person speaks.
+  const LANGS = [
+    ["Chinese", "Chinese"],
+    ["English", "English"],
+    ["Japanese", "Japanese"],
+    ["Korean", "Korean"],
+    ["French", "French"],
+    ["German", "German"],
+    ["Italian", "Italian"],
+    ["Portuguese", "Portuguese"],
+    ["Russian", "Russian"],
+    ["Spanish", "Spanish"],
+  ];
+
+  // The person's five facts. A key not listed here is the settings page's
+  // business; this page does not draw it.
+  const ROWS = [
+    { key: "owner.name", label: "Name",
+      hint: "How the board addresses you; blank = not set." },
+    { key: "owner.email", label: "Email",
+      hint: "Your address — not the board's mailbox." },
+    { key: "owner.city", label: "City",
+      hint: "Where you are; where the board is, is its own location." },
+    { key: "owner.lang", label: "Language", type: "select",
+      options: [["", "Follow the speaker"], ...LANGS] },
+    { key: "owner.note", label: "Note",
+      hint: "One line: how to address you." },
+  ];
+
+  const form = document.getElementById("form");
+  const status = document.getElementById("status");
+  const save = document.getElementById("save");
+  const inputs = new Map();   // key -> { el, original }
+
+  function say(text, bad) {
+    status.textContent = text;
+    status.classList.toggle("bad", !!bad);
+  }
+
+  function markBad(key) {
+    for (const [k, slot] of inputs) slot.el.classList.toggle("bad", k === key);
+    const slot = inputs.get(key);
+    if (slot) {
+      slot.el.scrollIntoView({ block: "center", behavior: "smooth" });
+      slot.el.focus({ preventScroll: true });
+    }
+  }
+
+  function build(values) {
+    form.innerHTML = "";
+    inputs.clear();
+
+    const section = document.createElement("section");
+    const title = document.createElement("h2");
+    title.textContent = "About you";
+    section.append(title);
+
+    for (const row of ROWS) {
+      const label = document.createElement("label");
+      label.textContent = row.label;
+      label.htmlFor = "f-" + row.key;
+
+      let el;
+      if (row.type === "select") {
+        el = document.createElement("select");
+        for (const [value, text] of row.options) {
+          const option = document.createElement("option");
+          option.value = value;
+          option.textContent = text;
+          el.append(option);
+        }
+      } else {
+        el = document.createElement("input");
+        el.type = "text";
+        if (row.key === "owner.email")
+          el.autocapitalize = "off";
+      }
+      el.id = "f-" + row.key;
+
+      section.append(label, el);
+
+      if (row.hint) {
+        const hint = document.createElement("div");
+        hint.className = "hint";
+        hint.textContent = row.hint;
+        section.append(hint);
+      }
+
+      inputs.set(row.key, { el, original: "" });
+    }
+
+    form.append(section);
+
+    for (const [key, slot] of inputs) {
+      const value = values[key] ?? "";
+
+      if (slot.el.tagName === "SELECT") {
+        // A stored value outside the list is added as its own option rather
+        // than silently reset, so a board with an older value stays honest.
+        if (value && ![...slot.el.options].some((o) => o.value === value)) {
+          const option = document.createElement("option");
+          option.value = value;
+          option.textContent = value;
+          slot.el.append(option);
+        }
+      }
+      slot.el.value = value;
+      slot.original = value;
+    }
+  }
+
+  async function load(quiet) {
+    if (!quiet) say("Loading…");
+
+    const res = await fetch("/api/config", { cache: "no-store" });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+
+    const body = await res.json();
+    const values = {};
+    for (const row of body.rows) values[row.k] = row.v;
+
+    build(values);
+    if (!quiet) say(body.error ? body.error : "Connected", !!body.error);
+    save.disabled = false;
+
+    return body;
+  }
+
+  function collect() {
+    const params = new URLSearchParams();
+
+    for (const [key, slot] of inputs) {
+      const value = slot.el.value.trim();
+      if (value === slot.original) continue;
+      params.append(key, value);
+    }
+
+    return params;
+  }
+
+  function failedKey(message) {
+    // The board answers "<key>: refused"; the field is the part before it.
+    const m = /^([a-z0-9._]+):/.exec(String(message || ""));
+    return m && inputs.has(m[1]) ? m[1] : null;
+  }
+
+  async function saveAll() {
+    const params = collect();
+    if ([...params].length === 0) {
+      return true;
+    }
+
+    save.disabled = true;
+    say("Saving…");
+
+    try {
+      const res = await fetch("/api/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: params.toString(),
+      });
+
+      // 202: the loop writes it at the next idle, because the write is flash and
+      // the HTTP task's stack is PSRAM. The page reads the verdict back.
+      if (res.status !== 202) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || "HTTP " + res.status);
+      }
+
+      let verdict = null;
+
+      for (let i = 0; i < 40; i++) {
+        await new Promise((r) => setTimeout(r, 250));
+        verdict = await (await fetch("/api/config", { cache: "no-store" })).json();
+        if (verdict.error) throw new Error(verdict.error);
+        if (!verdict.pending) break;
+      }
+
+      await load(true);
+
+      if (verdict && verdict.pending) say("The board is busy; the save is queued", true);
+      else say("Saved");
+      return true;
+    } catch (err) {
+      const key = failedKey(err.message);
+      if (key) markBad(key);
+      say(err.message || "Save failed", true);
+      save.disabled = false;
+      return false;
+    }
+  }
+
+  // A field that changed is a save that has not happened.
+  function edited() {
+    if ([...collect()].length > 0)
+      say("Unsaved changes");
+  }
+
+  form.addEventListener("input", edited);
+  form.addEventListener("change", edited);
+
+  // Enter in a text field is the same as pressing Save: there is no <form> here
+  // to submit, so without this a phone's "go" key does nothing.
+  form.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || event.target.tagName !== "INPUT")
+      return;
+    if (event.metaKey || event.ctrlKey)
+      return;
+    event.preventDefault();
+    saveAll();
+  });
+
+  save.addEventListener("click", () => { saveAll(); });
+
+  load().catch((err) => say(err.message || "Cannot reach the board", true));
+})();
+</script>
+</body>
+</html>

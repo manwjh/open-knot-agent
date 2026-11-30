@@ -1,0 +1,63 @@
+menu "knot-k10"
+
+config KNOT_WIFI_AP
+    bool "Wi-Fi setup access point"
+    default y
+    help
+        When the station has no address, turn the radio around: raise a hotspot
+        with a phone-sized setup page and show the signpost on the panel. The
+        page chooses the network and takes its password; the board stores the
+        pair and joins it.
+
+        The HTTP server's stack lives in PSRAM and the save path defers the flash
+        write to the loop. On a build with very little internal RAM, turning this
+        off leaves the cable as the only way to provision a network - and the
+        setup face in the panel compiles either way.
+
+config KNOT_BLE_PROV
+    bool "BLE provisioning boot"
+    default n
+    help
+        Spend one boot advertising a GATT service that takes the Wi-Fi
+        credentials over Bluetooth Low Energy, instead of the cable. It is
+        provisioning's second transport, beside the setup hotspot, and shares
+        the same scan/save/join core.
+
+        The NimBLE stack is pulled up only for this boot, so its RAM is not
+        spent on a normal boot. Off, the console's `ble` word answers
+        "this board cannot" and no Bluetooth stack enters the image.
+
+config KNOT_WEB
+    bool "Chat page over HTTP"
+    default y
+    help
+        Serve the chat page from the board's flash and read the loop's frames
+        over plain HTTP, so a phone on the same Wi-Fi opens the board's address
+        and talks to it with nothing installed on the host.
+
+        The ring of recent frames and the HTTP task's stack live in PSRAM. The
+        page is `knot-core/web/chat.html`, embedded here; the protocol is the
+        same link the cable carries, polled instead of streamed.
+
+config KNOT_WEB_DEBUG
+    bool "Debug pages over HTTP (ASR/TTS traces and logs)"
+    default n
+    depends on KNOT_WEB
+    help
+        Serve the ASR and TTS trace pages and the /api/log and /api/boot
+        endpoints. These exist to watch the speech path while it is being
+        built, not to talk to the agent, so a shipped board leaves them out:
+        the pages are not embedded and their routes are not registered.
+
+        The agent and settings pages are not debug; they stay when this is off.
+
+config CAMERA_PSRAM_DMA
+    bool "Write camera DMA buffers directly to PSRAM"
+    default n
+    help
+        The driver's historical path. Disabled here: the camera bounces
+        through internal SRAM, so Wi-Fi and the panel cannot lose a
+        direct-to-PSRAM line beside them. The component patch makes
+        `driver/cam_hal.c` read this board-defined symbol.
+
+endmenu

@@ -1,0 +1,224 @@
+# DFRobot UNIHIKER K10: ESP32-S3-WROOM-1-N16R8, 16 MB flash, 8 MB octal PSRAM.
+
+CONFIG_IDF_TARGET="esp32s3"
+
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_ESPTOOLPY_FLASHSIZE="16MB"
+
+# The N16R8 module has 8 MB of octal PSRAM. The PSRAM is where the canvas, the
+# camera frame and a larger prompt can live without taking the DRAM the TLS
+# handshake needs.
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_80M=y
+CONFIG_SPIRAM_USE_MALLOC=y
+# Four kilobytes and under stay internal. Anything larger tries PSRAM first,
+# so a turn does not split the DRAM into pieces smaller than a DMA descriptor
+# list. The camera bounce is a static buffer, not one of these allocations.
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=4096
+CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
+CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
+
+# TLS, JSON assembly and the SSE parser all scale with the clock, and this board
+# runs from USB: nothing is bought by running slower.
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ=240
+
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+CONFIG_PARTITION_TABLE_FILENAME="partitions.csv"
+
+CONFIG_FREERTOS_HZ=1000
+
+# A C-stack overflow has no FreeRTOS canary. NORM adds a small check to every
+# frame and turns a silent corruption into a named panic; the camera, httpd and
+# play tasks are the ones with a stack history on this board.
+CONFIG_COMPILER_STACK_CHECK_MODE_NORM=y
+
+# The main task is the boot: mount LittleFS, journal recovery, settings, then
+# skill scan — which nests three deep with its own frames on the stack.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
+
+# Bluetooth is off in the agent image: the BLE controller's static ~40 KB of
+# internal RAM would be resident in every boot and eat the handshake's margin
+# (see doc/memory-map.md). BLE provisioning therefore ships as a SEPARATE image
+# - `sdkconfig.defaults.ble` - and this (agent) image links no Bluetooth at all.
+CONFIG_BT_ENABLED=n
+
+# A FAT volume's file table is allocated when the volume mounts: one window per
+# open file, and that window is FF_MAX_SS = MAX(the card's 512 B block, the wear
+# levelling sector). At 4 KB it cost 32 KB of the boot, taken out of the run that
+# the loop task's 10 KiB stack and the handshake come from - the boot then ended
+# short of a stack and every handshake failed with NO_MEM. Both numbers are the
+# card's own block size here, so the mount costs a quarter of that and never
+# decides whether a session can be built.
+CONFIG_FATFS_SECTOR_512=y
+CONFIG_WL_SECTOR_SIZE_512=y
+
+# Names on the card are written by a turn through `fs`, so they are not 8.3 and
+# not ASCII-only: long names are kept in the heap per open file rather than
+# refused, and the API does not re-encode the bytes a name arrived as.
+CONFIG_FATFS_LFN_HEAP=y
+CONFIG_FATFS_MAX_LFN=255
+CONFIG_FATFS_API_ENCODING_ANSI_OEM=y
+
+# Wi-Fi IRAM options off, so the handshake keeps the internal RAM instead.
+CONFIG_ESP_WIFI_IRAM_OPT=n
+CONFIG_ESP_WIFI_RX_IRAM_OPT=n
+
+# SNTP spends one receive timeout on a server that does not answer before it
+# tries the next, so a name that goes quiet costs a delay rather than the clock.
+# This is the bound on the list in platform/esp32/board.c, and a list longer than
+# it fails to compile instead of silently dropping the extra names.
+CONFIG_LWIP_SNTP_MAX_SERVERS=3
+
+CONFIG_LOG_DEFAULT_LEVEL_INFO=y
+CONFIG_LOG_MAXIMUM_LEVEL_VERBOSE=y
+CONFIG_LOG_COLORS=n
+
+# The first bring-up: core + chip only. The panel, audio and card are turned on
+# milestone by milestone; each one is a backend compile, not a core change.
+CONFIG_KNOT_DISPLAY=y
+# ThorVG belongs only to the whiteboard. Its ARGB cache lives in PSRAM; the
+# built-in raster remains the fallback for text, labels and published images.
+CONFIG_KNOT_CANVAS_THORVG=y
+# The board patch fixes 1.1.2's unconditional pthread dependency when off.
+CONFIG_THORVG_THREAD_ENABLED=n
+CONFIG_THORVG_LOTTIE_LOADER_SUPPORT=n
+CONFIG_THORVG_SVG_LOADER_SUPPORT=n
+CONFIG_THORVG_PNG_LOADER_SUPPORT=n
+CONFIG_THORVG_JPEG_LOADER_SUPPORT=n
+CONFIG_THORVG_WEBP_LOADER_SUPPORT=n
+CONFIG_THORVG_OTF_LOADER_SUPPORT=n
+CONFIG_THORVG_TTF_LOADER_SUPPORT=n
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+CONFIG_ESP_CONSOLE_UART_DEFAULT=n
+
+# The three peripherals this board has, stated rather than left to the defaults.
+# A variant without the microphone or the card turns one off and compiles the
+# backend that answers "not here": the three are about 120 KB of image, and the
+# panel above is another 320 KB.
+CONFIG_KNOT_MIC=y
+CONFIG_KNOT_SPEAKER=y
+
+# The speech path, on: this board has the PSRAM for the take buffers, and the
+# voice is half of what it is for. Stated rather than left to the default, so a
+# build that turns it off is a decision in this file rather than a change to the
+# core's default.
+CONFIG_KNOT_SPEECH=y
+# The card slot is real: schematics V1.0, sheet 9, puts its DAT3/CS on net CS3,
+# and sheet 1 puts CS3 on IO40 - not on the microphone's IO39, which is what an
+# earlier note here believed when it turned this off.
+CONFIG_KNOT_SD=y
+
+# A record has to hold whatever the peer puts in one. The certificate chain is
+# the small one:
+#
+#   wang.xknot.si     3,431 B record  (4 certs, 3,386 B of der)
+#   api.deepseek.com  4,146 B record  (3 certs, 4,106 B of der)
+#
+# The large one is application data. TLS allows a record of 16,384 B, and a
+# gateway that coalesces a streamed reply will send one. Five kilobytes holds
+# the chain and then refuses the reply: mbedtls reports BAD_INPUT_DATA, the
+# transport reads that as the peer hanging up, and the turn says the network
+# dropped. The handshake log on this board shows megabytes free — the buffer
+# lives in PSRAM for the life of the session — so the bound is the TLS maximum,
+# not the chain.
+#
+# Verifying the chain is the other half of the handshake peak. The endpoint is
+# signed by a 4096-bit intermediate, and checking the leaf runs a public
+# operation whose operands are twice what a 2048-bit root needs; the hardware
+# MPI does the arithmetic, but the operands are still RAM. A record bigger than
+# this is refused with the buffer named, so the number that would have to
+# change says so.
+CONFIG_MBEDTLS_SSL_IN_CONTENT_LEN=16384
+
+# The session's buffers and contexts are the largest thing a turn asks for, and
+# they live for the connection, not the turn. PSRAM holds them; internal RAM is
+# what the handshake's own stack and the radio need.
+CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
+# CONFIG_MBEDTLS_INTERNAL_MEM_ALLOC is not set
+# Hardware AES cannot decrypt those buffers where they sit. A record whose
+# length is not a multiple of the cache line is staged through a 1600-byte
+# internal DMA buffer, and that allocation fails while the radio is holding
+# DMA buffers of its own. The turn then dies on the first records and is
+# reported as a dropped network. At 240 MHz the hardware block is no faster
+# than the software cipher, which reads the PSRAM buffers directly.
+# CONFIG_MBEDTLS_HARDWARE_AES is not set
+# Writes are one block of a body at a time, and the largest the board sends is a
+# page of a file: a request body is fragmented to fit, so a kilobyte here costs
+# a few more records and returns a kilobyte to the handshake, which is the phase
+# that needs it.
+CONFIG_MBEDTLS_SSL_OUT_CONTENT_LEN=1024
+
+# The peer's chain is parsed to verify it and then kept for the rest of the
+# session, and nothing here ever reads it: the trust anchor is the ESP bundle and
+# the only question asked of the chain is whether verification passed, so the 4 KB
+# it would hold buys nothing a turn can see. A resumed handshake costs nothing to
+# parse; a resumed session that the peer drops costs a full one, and that is the
+# case the room is being kept for.
+CONFIG_MBEDTLS_SSL_KEEP_PEER_CERTIFICATE=n
+
+
+
+# taas.hk's chain ends at the Amazon/Starfield roots; add them explicitly so
+# the K10 can verify the proxy's certificate rather than the full public bundle.
+CONFIG_MBEDTLS_CUSTOM_CERTIFICATE_BUNDLE=y
+CONFIG_MBEDTLS_CUSTOM_CERTIFICATE_BUNDLE_PATH="certs/taas-bundle.pem"
+
+# The camera is a build choice, not a boot discovery: `KNOT_CAMERA` is what makes
+# the core offer a look, and the GC2145 driver is the sensor this board has.
+# SCCB rides the board's one I2C master (see camera.c), so the legacy driver its
+# component would install is never linked.
+CONFIG_KNOT_CAMERA=y
+CONFIG_GC2145_SUPPORT=y
+CONFIG_SCCB_HARDWARE_I2C_PORT1=y
+CONFIG_SCCB_CLK_FREQ=100000
+# 2 KB overflowed on a short frame and 4 KB fixed the tested path; the panic
+# seen on 2026-11-25 left no stack trace. One extra kilobyte is a hedge that
+# does not take two from the internal pool the TLS handshake needs - the boot
+# warm keeps this task resident, so the stack is permanent either way.
+CONFIG_CAMERA_TASK_STACK_SIZE=5120
+CONFIG_CAMERA_CORE0=y
+# The sensor DMA fills a static 8 KB internal bounce. The frame itself is in
+# PSRAM. Direct-to-PSRAM DMA drops bytes beside Wi-Fi and comes out as a mosaic.
+CONFIG_CAMERA_PSRAM_DMA=n
+CONFIG_CAMERA_DMA_BUFFER_SIZE_MAX=8192
+
+# The vision request buffers are large and idle between looks; they belong in
+# PSRAM so the internal RAM stays with the loop's flash-writing stack.
+CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
+
+# The Wi-Fi setup hotspot is off in the agent image: a dark link no longer
+# raises it on its own. Provisioning is a person's choice - a long press on A
+# that restarts into the provisioning image - not a surprise the agent springs.
+# The captive-portal half of provisioning moves to the provisioning image when
+# it is built there; this image keeps the radio for the station only.
+CONFIG_KNOT_WIFI_AP=n
+
+# The setup face: the panel where the hotspot's passphrase is read. It is the
+# hotspot's companion and stays off with it; the provisioning image re-enables
+# both when it grows the captive-portal transport.
+CONFIG_KNOT_VIEW_SETUP=n
+
+# The chat page, served by the board itself: a phone on the same Wi-Fi opens the
+# board's address and talks to it. No host program, no cable.
+CONFIG_KNOT_WEB=y
+
+# The USB drive lives in the provisioning image, not the agent: asking for the
+# drive is a switch of images (boot_switch.c writes the intent and names the
+# provisioning slot), so no TinyUSB/MSC code enters this boot. Off, the build
+# links the absent backend for the drive's execution half; the settings card's
+# long B is the image switch and still answers.
+CONFIG_KNOT_USB_STORAGE=n
+# CONFIG_TINYUSB_MSC_ENABLED is not set
+# CONFIG_TINYUSB_MSC_BUFSIZE is not set
+
+# A speech socket reads a frame and sends a text event at the same time. One
+# lock for both means a send waits for the read that is in flight - measured at
+# 100 to 250 ms each and once at 1.6 s, which is silence the speaker then pads.
+# The component's own split lock is what that measurement asks for.
+CONFIG_ESP_WS_CLIENT_SEPARATE_TX_LOCK=y
+
+# Resume the TLS session across requests: the hello and the first turn share it.
+CONFIG_ESP_TLS_CLIENT_SESSION_TICKETS=y

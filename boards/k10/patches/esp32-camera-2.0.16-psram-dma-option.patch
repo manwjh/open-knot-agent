@@ -1,0 +1,17 @@
+diff --git a/driver/cam_hal.c b/driver/cam_hal.c
+index 6f6f6e6..8e3f5a1 100644
+--- a/driver/cam_hal.c
++++ b/driver/cam_hal.c
+@@ -368,7 +368,11 @@ esp_err_t cam_config(const camera_config_t *config, framesize_t frame_size, uint
+ #if CONFIG_IDF_TARGET_ESP32
+     cam_obj->psram_mode = false;
+ #else
+-    cam_obj->psram_mode = (config->xclk_freq_hz == 16000000);
++#if CONFIG_CAMERA_PSRAM_DMA
++    cam_obj->psram_mode = (config->xclk_freq_hz == 16000000);
++#else
++    cam_obj->psram_mode = false;
++#endif
+ #endif
+     cam_obj->frame_cnt = config->fb_count;
+     cam_obj->width = resolution[frame_size].width;

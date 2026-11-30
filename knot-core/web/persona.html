@@ -1,0 +1,554 @@
+<!doctype html>
+<!--
+  The persona page: who this board is, and the mailbox it speaks as. Two things
+  the agent calls its own, edited in two parts:
+
+    - "Persona" edits `prompt/SOUL.md` - the prose the board reads into every
+      turn, who it is and how it speaks. It is a file, so it is edited as one.
+    - "Mail account" edits the `agentmail.*` rows - the inbox the board sends
+      and reads from. It is configuration, so it is edited as fields.
+
+  The two parts save through different seams (`/api/prompt` and `/api/config`)
+  and each has its own button, because prose and a credential are not one save.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f7f5ef" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#131211" media="(prefers-color-scheme: dark)">
+<title>XKnot · persona</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --serif: Georgia, "Iowan Old Style", "Times New Roman", "Songti SC",
+             "STSong", "SimSun", serif;
+    --bg: #f7f5ef;
+    --bg-elev: #fdfcf8;
+    --surface: #edeae1;
+    --ink: #1c1a16;
+    --muted: #6d695d;
+    --line: #e3dfd2;
+    --accent: #157f5b;
+    --accent-deep: #0e6244;
+    --alarm: #b3261e;
+    --radius: 14px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #131211;
+      --bg-elev: #1a1916;
+      --surface: #201f1a;
+      --ink: #ece9df;
+      --muted: #98948a;
+      --line: #2d2b24;
+      --accent: #63d4a4;
+      --accent-deep: #8fe6c2;
+      --alarm: #ff8a80;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 16px/1.7 ui-sans-serif, -apple-system, "Segoe UI", "PingFang SC",
+          "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    -webkit-text-size-adjust: 100%;
+    padding-bottom: 48px;
+  }
+  header {
+    position: sticky; top: 0; z-index: 2;
+    display: flex; align-items: center; gap: 12px;
+    padding: calc(10px + env(safe-area-inset-top)) 18px 10px;
+    background: var(--bg);
+    border-bottom: 1px solid var(--line);
+  }
+  .mark { font-family: var(--serif); font-weight: 600; font-size: 19px; letter-spacing: .01em; line-height: 1; }
+  .mark .x { color: var(--accent); }
+  .back { color: var(--muted); text-decoration: none; font-size: 14px; }
+  .spacer { flex: 1; }
+  .back:hover { color: var(--ink); }
+
+  /* The one bar the board pages share. It scrolls rather than wraps on a
+   * narrow glass. */
+  .tabs {
+    display: flex; gap: 2px;
+    min-width: 0; flex: 0 1 auto;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tabs a {
+    flex: none;
+    padding: 4px 12px;
+    border-radius: 999px;
+    color: var(--muted);
+    text-decoration: none;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .tabs a:hover { color: var(--ink); }
+  .tabs a.active {
+    color: var(--ink);
+    background: var(--surface);
+    font-weight: 600;
+  }
+
+  main { max-width: 680px; margin: 0 auto; padding: 8px 18px 0; }
+  section {
+    margin: 16px 0 0;
+    background: var(--surface);
+    border-radius: var(--radius);
+    padding: 6px 16px 16px;
+  }
+  h2 {
+    font-family: var(--serif);
+    font-size: 15px; font-weight: 600; letter-spacing: .02em;
+    color: var(--ink); margin: 16px 0 6px;
+  }
+  .hint { font-size: 12px; color: var(--muted); margin: 6px 0 10px; }
+  textarea {
+    display: block;
+    width: 100%;
+    min-height: 40vh;
+    padding: 12px 14px;
+    font: 14px/1.7 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    color: var(--ink);
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    outline: none;
+    resize: vertical;
+  }
+  textarea:focus { border-color: var(--accent); }
+  .count { margin-top: 6px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .count.bad { color: var(--alarm); }
+
+  label {
+    display: block; font-size: 13px; color: var(--muted);
+    margin: 12px 0 4px;
+  }
+  input {
+    width: 100%;
+    padding: 10px 12px;
+    font: inherit;
+    color: var(--ink);
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    outline: none;
+  }
+  input:focus { border-color: var(--accent); }
+  input.bad { border-color: var(--alarm); }
+  .secret-row { display: flex; gap: 8px; align-items: center; }
+  .secret-row input { flex: 1; min-width: 0; }
+  .clear {
+    flex: none;
+    padding: 8px 12px;
+    font: inherit; font-size: 13px;
+    color: var(--muted);
+    background: transparent;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    cursor: pointer;
+  }
+  .clear:hover { color: var(--ink); }
+  .clear[hidden] { display: none; }
+
+  .save-row {
+    display: flex; align-items: center; gap: 12px;
+    margin-top: 14px;
+  }
+  .save-row .status { flex: 1; font-size: 13px; color: var(--muted); }
+  .save-row .status.bad { color: var(--alarm); }
+  button.primary {
+    flex: none;
+    padding: 11px 20px;
+    font: inherit; font-weight: 600;
+    color: #fff; background: var(--accent);
+    border: 0; border-radius: 10px;
+  }
+  button.primary:disabled { opacity: .45; }
+</style>
+</head>
+<body>
+<header>
+  <div class="mark"><span class="x">X</span>Knot</div>
+  <a class="back" href="/">← chat</a>
+  <nav class="tabs" aria-label="board">
+    <a href="/about">About you</a>
+    <a href="/persona" class="active" aria-current="page">Persona</a>
+    <a href="/sys">System monitoring</a>
+    <a href="/settings">Settings</a>
+  </nav>
+  <span class="spacer"></span>
+</header>
+
+<main>
+  <section>
+    <h2>Persona</h2>
+    <p class="hint">Who this board is and how it speaks — written to <code>prompt/SOUL.md</code>,
+      read into every turn. Blank reverts to the built-in persona at the next boot.</p>
+    <textarea id="text" spellcheck="false" aria-label="Persona"></textarea>
+    <div class="count" id="count"></div>
+    <div class="save-row">
+      <span class="status" id="persona-status" role="status">Loading…</span>
+      <button class="primary" id="save-persona" type="button" disabled>Save persona</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>Mail account</h2>
+    <p class="hint">The inbox this board sends and reads from.</p>
+    <div id="mail-fields"></div>
+    <div class="save-row">
+      <span class="status" id="mail-status" role="status">Loading…</span>
+      <button class="primary" id="save-mail" type="button" disabled>Save mail</button>
+    </div>
+  </section>
+</main>
+
+<noscript><p>This page needs JavaScript.</p></noscript>
+
+<script>
+(() => {
+  "use strict";
+
+  // ===== Persona (prompt/SOUL.md, via /api/prompt) ==========================
+
+  const CAP = 2048;   // KNOT_PROMPT_SOUL_MAX
+
+  const text = document.getElementById("text");
+  const count = document.getElementById("count");
+  const personaStatus = document.getElementById("persona-status");
+  const savePersona = document.getElementById("save-persona");
+  let personaOriginal = "";
+
+  // The cap is bytes on the wire, not characters: a Chinese glyph is three
+  // UTF-8 bytes, so `length` would under-count it.
+  function utf8Bytes(s) {
+    let n = 0;
+    for (const ch of s) {
+      const cp = ch.codePointAt(0);
+      n += cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4;
+    }
+    return n;
+  }
+
+  function tally() {
+    const n = utf8Bytes(text.value);
+    const over = n > CAP;
+    count.textContent = n + " / " + CAP + " bytes" + (over ? " — too long" : "");
+    count.classList.toggle("bad", over);
+    savePersona.disabled = over || text.value === personaOriginal;
+    return n;
+  }
+
+  async function loadPersona() {
+    personaStatus.textContent = "Loading…";
+
+    const res = await fetch("/api/prompt", { cache: "no-store" });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+
+    const body = await res.json();
+    text.value = body.text ?? "";
+    personaOriginal = text.value;
+    tally();
+    personaStatus.textContent = "Connected";
+    savePersona.disabled = false;
+  }
+
+  async function savePersonaAll() {
+    if (utf8Bytes(text.value) > CAP) {
+      personaStatus.textContent = "Too long: " + CAP + " bytes at most";
+      personaStatus.classList.add("bad");
+      return;
+    }
+
+    savePersona.disabled = true;
+    personaStatus.textContent = "Saving…";
+    personaStatus.classList.remove("bad");
+
+    try {
+      const res = await fetch("/api/prompt", {
+        method: "POST",
+        headers: { "Content-Type": "text/plain; charset=utf-8" },
+        body: text.value,
+      });
+
+      if (res.status !== 202) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || "HTTP " + res.status);
+      }
+
+      // 202: the loop writes the file at the next idle, because the write is
+      // flash and the HTTP task's stack is PSRAM. Poll until it is done.
+      let verdict = null;
+
+      for (let i = 0; i < 40; i++) {
+        await new Promise((r) => setTimeout(r, 250));
+        verdict = await (await fetch("/api/prompt", { cache: "no-store" })).json();
+        if (verdict.error) throw new Error(verdict.error);
+        if (!verdict.pending) break;
+      }
+
+      personaOriginal = text.value;
+      if (verdict && verdict.pending) personaStatus.textContent = "The board is busy; the save is queued";
+      else personaStatus.textContent = "Saved — the next turn uses it";
+    } catch (err) {
+      personaStatus.textContent = err.message || "Save failed";
+      personaStatus.classList.add("bad");
+      savePersona.disabled = false;
+    }
+  }
+
+  text.addEventListener("input", () => {
+    tally();
+    if (text.value !== personaOriginal) personaStatus.textContent = "Unsaved changes";
+  });
+
+  // The whole file saves as one body; Ctrl/Cmd+Enter is the submit gesture.
+  text.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey))
+      return;
+    event.preventDefault();
+    savePersonaAll();
+  });
+
+  savePersona.addEventListener("click", savePersonaAll);
+
+  // ===== Mail account (agentmail.*, via /api/config) ========================
+
+  const MAIL_ROWS = [
+    { key: "agentmail.host", label: "Send server (SMTP)",
+      hint: "465 is TLS from the first byte; 587 is STARTTLS; 25 is a relay on the LAN." },
+    { key: "agentmail.port", label: "Send port", type: "number",
+      hint: "Blank means 465." },
+    { key: "agentmail.imap", label: "Read server (IMAP)",
+      hint: "Where the same account is read, over TLS on 993." },
+    { key: "agentmail.user", label: "Account (inbox address)" },
+    { key: "agentmail.pass", label: "Password / API key", type: "password",
+      hint: "Blank keeps the stored one; Clear removes it." },
+  ];
+
+  const mailFields = document.getElementById("mail-fields");
+  const mailStatus = document.getElementById("mail-status");
+  const saveMail = document.getElementById("save-mail");
+  const mailInputs = new Map();   // key -> { el, secret, original, clear }
+
+  function mailSay(msg, bad) {
+    mailStatus.textContent = msg;
+    mailStatus.classList.toggle("bad", !!bad);
+  }
+
+  function mailMarkBad(key) {
+    for (const [k, slot] of mailInputs) slot.el.classList.toggle("bad", k === key);
+    const slot = mailInputs.get(key);
+    if (slot) {
+      slot.el.scrollIntoView({ block: "center", behavior: "smooth" });
+      slot.el.focus({ preventScroll: true });
+    }
+  }
+
+  function mailRow(row) {
+    const wrap = document.createElement("div");
+    const label = document.createElement("label");
+    label.textContent = row.label;
+    label.htmlFor = "m-" + row.key;
+
+    const el = document.createElement("input");
+    el.type = row.type === "password" ? "password" : "text";
+    if (row.type === "number") el.inputMode = "numeric";
+    if (row.key !== "agentmail.port" && row.key !== "agentmail.pass")
+      el.autocapitalize = "off";
+    el.id = "m-" + row.key;
+
+    let clear = null;
+
+    if (row.type === "password") {
+      const line = document.createElement("div");
+      line.className = "secret-row";
+      clear = document.createElement("button");
+      clear.type = "button";
+      clear.className = "clear";
+      clear.textContent = "Clear";
+      clear.hidden = true;
+      clear.addEventListener("click", () => mailClearSecret(row.key, clear));
+      line.append(el, clear);
+      wrap.append(label, line);
+    } else {
+      wrap.append(label, el);
+    }
+
+    if (row.hint) {
+      const hint = document.createElement("div");
+      hint.className = "hint";
+      hint.textContent = row.hint;
+      wrap.append(hint);
+    }
+
+    mailInputs.set(row.key, { el, secret: row.type === "password", original: "", clear });
+    return wrap;
+  }
+
+  function buildMail(values) {
+    mailFields.innerHTML = "";
+    mailInputs.clear();
+
+    for (const row of MAIL_ROWS) mailFields.append(mailRow(row));
+
+    for (const [key, slot] of mailInputs) {
+      const value = values[key] ?? "";
+
+      if (slot.secret) {
+        slot.el.value = "";
+        slot.original = value;          // "***" or ""
+        slot.el.placeholder = value === "***" ? "Set — leave blank to keep" : "Not set";
+        if (slot.clear) slot.clear.hidden = value !== "***";
+      } else {
+        slot.el.value = value;
+        slot.original = value;
+      }
+    }
+  }
+
+  async function loadMail() {
+    mailSay("Loading…");
+
+    const res = await fetch("/api/config", { cache: "no-store" });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+
+    const body = await res.json();
+    const values = {};
+    for (const row of body.rows) values[row.k] = row.v;
+
+    buildMail(values);
+    mailSay(body.error ? body.error : "Connected", !!body.error);
+    saveMail.disabled = false;
+  }
+
+  function collectMail() {
+    const params = new URLSearchParams();
+
+    for (const [key, slot] of mailInputs) {
+      const el = slot.el;
+      let value;
+
+      if (slot.secret) value = el.value;
+      else value = el.value.trim();
+
+      if (slot.secret && (value === "" || value === "***")) continue;
+      if (value === slot.original) continue;
+
+      params.append(key, value);
+    }
+
+    return params;
+  }
+
+  async function mailClearSecret(key, button) {
+    button.disabled = true;
+    mailSay("Clearing…");
+
+    try {
+      const res = await fetch("/api/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ [key]: "" }).toString(),
+      });
+
+      if (res.status !== 202) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || "HTTP " + res.status);
+      }
+
+      await new Promise((r) => setTimeout(r, 600));
+      await loadMail();
+      mailSay("Cleared");
+    } catch (err) {
+      mailSay(err.message || "Could not clear it", true);
+      button.disabled = false;
+    }
+  }
+
+  function mailFailedKey(message) {
+    const m = /^([a-z0-9._]+):/.exec(String(message || ""));
+    return m && mailInputs.has(m[1]) ? m[1] : null;
+  }
+
+  async function saveMailAll() {
+    const params = collectMail();
+    if ([...params].length === 0) {
+      return true;
+    }
+
+    saveMail.disabled = true;
+    mailSay("Saving…");
+
+    try {
+      const res = await fetch("/api/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: params.toString(),
+      });
+
+      if (res.status !== 202) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || "HTTP " + res.status);
+      }
+
+      let verdict = null;
+
+      for (let i = 0; i < 40; i++) {
+        await new Promise((r) => setTimeout(r, 250));
+        verdict = await (await fetch("/api/config", { cache: "no-store" })).json();
+        if (verdict.error) throw new Error(verdict.error);
+        if (!verdict.pending) break;
+      }
+
+      await loadMail();
+
+      if (verdict && verdict.pending) mailSay("The board is busy; the save is queued", true);
+      else mailSay("Saved");
+      return true;
+    } catch (err) {
+      const key = mailFailedKey(err.message);
+      if (key) mailMarkBad(key);
+      mailSay(err.message || "Save failed", true);
+      saveMail.disabled = false;
+      return false;
+    }
+  }
+
+  function mailEdited() {
+    if ([...collectMail()].length > 0)
+      mailSay("Unsaved changes");
+  }
+
+  mailFields.addEventListener("input", mailEdited);
+  mailFields.addEventListener("change", mailEdited);
+
+  mailFields.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || event.target.tagName !== "INPUT")
+      return;
+    if (event.metaKey || event.ctrlKey)
+      return;
+    event.preventDefault();
+    saveMailAll();
+  });
+
+  saveMail.addEventListener("click", saveMailAll);
+
+  loadPersona().catch((err) => {
+    personaStatus.textContent = err.message || "Cannot reach the board";
+    personaStatus.classList.add("bad");
+  });
+  loadMail().catch((err) => {
+    mailSay(err.message || "Cannot reach the board", true);
+  });
+})();
+</script>
+</body>
+</html>

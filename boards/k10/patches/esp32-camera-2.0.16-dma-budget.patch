@@ -1,0 +1,194 @@
+diff --git a/target/esp32s3/ll_cam.c b/target/esp32s3/ll_cam.c
+--- a/target/esp32s3/ll_cam.c
++++ b/target/esp32s3/ll_cam.c
+@@ -25,7 +25,6 @@
+ #include "ll_cam.h"
+ #include "cam_hal.h"
+ #include "esp_rom_gpio.h"
+-
+ #if (ESP_IDF_VERSION_MAJOR >= 5)
+ #include "soc/gpio_sig_map.h"
+ #include "soc/gpio_periph.h"
+@@ -437,8 +436,14 @@
+ }
+ 
+ static bool ll_cam_calc_rgb_dma(cam_obj_t *cam){
+-    size_t node_max = LCD_CAM_DMA_NODE_BUFFER_MAX_SIZE / cam->dma_bytes_per_item;
+     size_t line_width = cam->width * cam->in_bytes_per_pixel;
++    /* The ceiling is the static bounce reserved in cam_hal. A shorter one
++     * misses the frame, so this does not shrink to whatever the heap has left. */
++    size_t budget = CONFIG_CAMERA_DMA_BUFFER_SIZE_MAX;
++    size_t dma_half_buffer_max = budget / 2 / cam->dma_bytes_per_item;
++    size_t node_max = LCD_CAM_DMA_NODE_BUFFER_MAX_SIZE / cam->dma_bytes_per_item;
++    if (node_max > dma_half_buffer_max)
++        node_max = dma_half_buffer_max;
+     size_t node_size = node_max;
+     size_t nodes_per_line = 1;
+     size_t lines_per_node = 1;
+@@ -473,8 +478,7 @@
+ 
+     cam->dma_node_buffer_size = node_size * cam->dma_bytes_per_item;
+ 
+-    size_t dma_half_buffer_max = CONFIG_CAMERA_DMA_BUFFER_SIZE_MAX / 2 / cam->dma_bytes_per_item;
+-    if (line_width > dma_half_buffer_max) {
++    if (node_size == 0 || line_width > dma_half_buffer_max) {
+         ESP_LOGE(TAG, "Resolution too high");
+         return 0;
+     }
+@@ -486,10 +490,18 @@
+     size_t dma_half_buffer = (dma_half_buffer_max / dma_half_buffer_min) * dma_half_buffer_min;
+ 
+     // Adjust EOF size so that height will be divisable by the number of lines in each EOF
+-    size_t lines_per_half_buffer = dma_half_buffer / line_width;
++    size_t lines_per_half_buffer = line_width ? dma_half_buffer / line_width : 0;
++    if (dma_half_buffer == 0 || lines_per_half_buffer == 0) {
++        ESP_LOGE(TAG, "Resolution too high");
++        return 0;
++    }
+     while((cam->height % lines_per_half_buffer) != 0){
++        if (dma_half_buffer < dma_half_buffer_min)
++            return 0;
+         dma_half_buffer = dma_half_buffer - dma_half_buffer_min;
+         lines_per_half_buffer = dma_half_buffer / line_width;
++        if (lines_per_half_buffer == 0)
++            return 0;
+     }
+ 
+     // Calculate DMA size
+diff --git a/driver/cam_hal.c b/driver/cam_hal.c
+--- a/driver/cam_hal.c
++++ b/driver/cam_hal.c
+@@ -41,6 +41,16 @@
+ 
+ static const char *TAG = "cam_hal";
+ static cam_obj_t *cam_obj = NULL;
++static StackType_t *cam_task_stack;
++static StaticTask_t *cam_task_mem;
++static esp_err_t cam_task_start(void);
++
++#if !CONFIG_CAMERA_PSRAM_DMA
++/* The bounce the sensor DMA fills. It is reserved with the image: a heap block
++ * of this size is gone once a turn has split the internal RAM, and a shorter
++ * one misses the frame. The CPU copies each half into the PSRAM frame. */
++static uint8_t cam_dma_bounce[CONFIG_CAMERA_DMA_BUFFER_SIZE_MAX] __attribute__((aligned(16)));
++#endif
+ 
+ static const uint32_t JPEG_SOI_MARKER = 0xFFD8FF;  // written in little-endian for esp32
+ static const uint16_t JPEG_EOI_MARKER = 0xD9FF;  // written in little-endian for esp32
+@@ -311,11 +321,18 @@
+     }
+ 
+     if (!cam_obj->psram_mode) {
+-        cam_obj->dma_buffer = (uint8_t *)heap_caps_malloc(cam_obj->dma_buffer_size * sizeof(uint8_t), MALLOC_CAP_DMA);
+-        if(NULL == cam_obj->dma_buffer) {
+-            ESP_LOGE(TAG,"%s(%d): DMA buffer %d Byte malloc failed, the current largest free block:%d Byte", __FUNCTION__, __LINE__,
+-                     (int) cam_obj->dma_buffer_size, (int) heap_caps_get_largest_free_block(MALLOC_CAP_DMA));
+-            return ESP_FAIL;
++#if !CONFIG_CAMERA_PSRAM_DMA
++        if (cam_obj->dma_buffer_size <= sizeof cam_dma_bounce) {
++            cam_obj->dma_buffer = cam_dma_bounce;
++        } else
++#endif
++        {
++            cam_obj->dma_buffer = (uint8_t *)heap_caps_malloc(cam_obj->dma_buffer_size * sizeof(uint8_t), MALLOC_CAP_DMA);
++            if(NULL == cam_obj->dma_buffer) {
++                ESP_LOGE(TAG,"%s(%d): DMA buffer %d Byte malloc failed, the current largest free block:%d Byte", __FUNCTION__, __LINE__,
++                         (int) cam_obj->dma_buffer_size, (int) heap_caps_get_largest_free_block(MALLOC_CAP_DMA));
++                return ESP_FAIL;
++            }
+         }
+ 
+         cam_obj->dma = allocate_dma_descriptors(cam_obj->dma_node_cnt, cam_obj->dma_node_buffer_size, cam_obj->dma_buffer);
+@@ -411,13 +428,12 @@
+     CAM_CHECK_GOTO(ret == ESP_OK, "cam intr alloc failed", err);
+ 
+ 
+-#if CONFIG_CAMERA_CORE0
+-    xTaskCreatePinnedToCore(cam_task, "cam_task", CAM_TASK_STACK, NULL, configMAX_PRIORITIES - 2, &cam_obj->task_handle, 0);
+-#elif CONFIG_CAMERA_CORE1
+-    xTaskCreatePinnedToCore(cam_task, "cam_task", CAM_TASK_STACK, NULL, configMAX_PRIORITIES - 2, &cam_obj->task_handle, 1);
+-#else
+-    xTaskCreate(cam_task, "cam_task", CAM_TASK_STACK, NULL, configMAX_PRIORITIES - 2, &cam_obj->task_handle);
+-#endif
++    /* The stack is 4 KB and the internal heap is already in pieces by the time a
++     * turn opens the camera. xTaskCreate's failure is ignored above this line in
++     * the stock driver, so the task never runs and every frame times out. The
++     * stack lives in PSRAM; the control block stays internal. */
++    ret = cam_task_start();
++    CAM_CHECK_GOTO(ret == ESP_OK, "cam task failed", err);
+ 
+     ESP_LOGI(TAG, "cam config ok");
+     return ESP_OK;
+@@ -436,7 +452,16 @@
+     cam_stop();
+     if (cam_obj->task_handle) {
+         vTaskDelete(cam_obj->task_handle);
++        cam_obj->task_handle = NULL;
++    }
++    if (cam_task_stack) {
++        heap_caps_free(cam_task_stack);
++        cam_task_stack = NULL;
+     }
++    if (cam_task_mem) {
++        heap_caps_free(cam_task_mem);
++        cam_task_mem = NULL;
++    }
+     if (cam_obj->event_queue) {
+         vQueueDelete(cam_obj->event_queue);
+     }
+@@ -449,7 +474,11 @@
+     if (cam_obj->dma) {
+         free(cam_obj->dma);
+     }
+-    if (cam_obj->dma_buffer) {
++    if (cam_obj->dma_buffer
++#if !CONFIG_CAMERA_PSRAM_DMA
++        && cam_obj->dma_buffer != cam_dma_bounce
++#endif
++    ) {
+         free(cam_obj->dma_buffer);
+     }
+     if (cam_obj->frames) {
+@@ -467,6 +496,30 @@
+     return ESP_OK;
+ }
+ 
++static esp_err_t cam_task_start(void)
++{
++#if CONFIG_CAMERA_CORE1
++    const BaseType_t core = 1;
++#elif CONFIG_CAMERA_CORE0
++    const BaseType_t core = 0;
++#else
++    const BaseType_t core = tskNO_AFFINITY;
++#endif
++    cam_task_stack = heap_caps_malloc(CAM_TASK_STACK, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
++    cam_task_mem = heap_caps_malloc(sizeof(StaticTask_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
++    if (!cam_task_stack || !cam_task_mem) {
++        ESP_LOGE(TAG, "cam task alloc failed, largest internal %u",
++                 (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
++        return ESP_FAIL;
++    }
++    cam_obj->task_handle = xTaskCreateStaticPinnedToCore(
++        cam_task, "cam_task", CAM_TASK_STACK, NULL, configMAX_PRIORITIES - 2,
++        cam_task_stack, cam_task_mem, core);
++    if (!cam_obj->task_handle)
++        return ESP_FAIL;
++    return ESP_OK;
++}
++
+ void cam_stop(void)
+ {
+     ll_cam_vsync_intr_enable(cam_obj, false);
+@@ -478,6 +531,11 @@
+     ll_cam_vsync_intr_enable(cam_obj, true);
+ }
+ 
++bool cam_dma_direct(void)
++{
++    return cam_obj && cam_obj->psram_mode;
++}
++
+ camera_fb_t *cam_take(TickType_t timeout)
+ {
+     camera_fb_t *dma_buffer = NULL;

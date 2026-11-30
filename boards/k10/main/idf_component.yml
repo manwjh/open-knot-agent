@@ -1,0 +1,19 @@
+dependencies:
+  idf:
+    version: '>=5.3'
+  espressif/esp_lcd_ili9341: ^1.2.0
+  # Only the canvas's optional vector backend uses this; loaders stay off below.
+  espressif/thorvg: "1.1.2"
+  joltwallet/littlefs: ^1.14
+  espressif/esp_websocket_client: ^1.8.0
+  espressif/esp-sr: "2.4.7"
+
+  # v2.1 needs IDF >= 5.4 for its new-driver SCCB; this project is on 5.3,
+  # and the 2.0 line is the one whose SCCB the wrappers in camera.c replace.
+  espressif/esp32-camera: "~2.0.16"
+  espressif/esp_tinyusb: "^3.0.0"
+
+  # BLE provisioning uses IDF's built-in NimBLE host (components/bt/host/nimble),
+  # not a managed component - the network cannot fetch the managed registry here.
+  # The host is only pulled up in the provisioning image; the agent image keeps
+  # CONFIG_BT_ENABLED=n and links no Bluetooth at all.

@@ -1,0 +1,633 @@
+<!doctype html>
+<!--
+  The system page: what the agent is doing, what the board has left, and whether
+  the last restart needs attention. One plain-HTTP page like the others, reading
+  `/api/sys` once a second while it is open and never asking anything.
+
+  The numbers are the board's, measured at the moment the reply is assembled:
+  a cached figure would describe a board that no longer exists. Internal RAM
+  comes first because it is the scarce one, the RAM the TLS handshake, the
+  Wi-Fi driver and the loop stack come out of. The loop stack is read through
+  the loop's own task control block, not the HTTP task's, so the figure is the
+  one a turn would have overflowed.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f7f5ef" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#131211" media="(prefers-color-scheme: dark)">
+<title>XKnot · system</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --serif: Georgia, "Iowan Old Style", "Times New Roman", "Songti SC",
+             "STSong", "SimSun", serif;
+    --bg: #f7f5ef;
+    --bg-elev: #fdfcf8;
+    --surface: #edeae1;
+    --ink: #1c1a16;
+    --muted: #6d695d;
+    --line: #e3dfd2;
+    --accent: #157f5b;
+    --accent-deep: #0e6244;
+    --warn: #946200;
+    --alarm: #b3261e;
+    --idle: #b9b4a6;
+    --radius: 14px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #131211;
+      --bg-elev: #1a1916;
+      --surface: #201f1a;
+      --ink: #ece9df;
+      --muted: #98948a;
+      --line: #2d2b24;
+      --accent: #63d4a4;
+      --accent-deep: #8fe6c2;
+      --warn: #e5b567;
+      --alarm: #ff8a80;
+      --idle: #56534b;
+    }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 16px/1.7 ui-sans-serif, -apple-system, "Segoe UI", "PingFang SC",
+          "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    -webkit-text-size-adjust: 100%;
+  }
+  header {
+    position: sticky; top: 0; z-index: 2;
+    display: flex; align-items: center; gap: 12px;
+    padding: calc(10px + env(safe-area-inset-top)) 18px 10px;
+    background: var(--bg);
+    border-bottom: 1px solid var(--line);
+  }
+  .mark { font-family: var(--serif); font-weight: 600; font-size: 19px; letter-spacing: .01em; line-height: 1; }
+  .mark .x { color: var(--accent); }
+  .back { color: var(--muted); text-decoration: none; font-size: 14px; }
+  .spacer { flex: 1; }
+  .back:hover { color: var(--ink); }
+
+  /* The one bar the three board pages share: about you, system monitoring and
+   * settings. It scrolls rather than wraps, so a narrow glass keeps the header
+   * to one line while every item stays reachable. */
+  .tabs {
+    display: flex; gap: 2px;
+    min-width: 0; flex: 0 1 auto;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tabs a {
+    flex: none;
+    padding: 4px 12px;
+    border-radius: 999px;
+    color: var(--muted);
+    text-decoration: none;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .tabs a:hover { color: var(--ink); }
+  .tabs a.active {
+    color: var(--ink);
+    background: var(--surface);
+    font-weight: 600;
+  }
+  .connection { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
+  .dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--idle); }
+  .dot.on { background: var(--accent); }
+  .dot.bad { background: var(--alarm); }
+
+  main { max-width: 620px; margin: 0 auto; padding: 8px 18px 40px; }
+  h1 { margin: 18px 0 4px; font-size: 26px; font-weight: 650; letter-spacing: -.01em; }
+  .lead { margin: 0 0 18px; color: var(--muted); font-size: 13px; }
+  .lead.bad { color: var(--alarm); }
+
+  .attention {
+    margin: 0 0 18px;
+    padding: 10px 14px;
+    border-left: 3px solid var(--alarm);
+    border-radius: 8px;
+    background: var(--surface);
+    font-size: 13px;
+  }
+  .attention strong { display: block; color: var(--alarm); font-size: 12px; letter-spacing: .04em; }
+
+  section {
+    margin: 0 0 18px;
+    background: var(--surface);
+    border-radius: var(--radius);
+    padding: 6px 16px 16px;
+  }
+  main.stale section { opacity: .5; }
+  h2 {
+    font-size: 13px; font-weight: 650; letter-spacing: .08em;
+    color: var(--muted); margin: 14px 0 4px;
+  }
+
+  .meter { margin: 8px 0 0; }
+  .meter + .meter { margin-top: 18px; }
+  .meter .head {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
+  }
+  .meter .head .name { color: var(--ink); font-size: 15px; font-weight: 550; }
+  .meter .head .value { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; text-align: right; }
+  .meter .head .value b { color: var(--ink); font-weight: 600; font-size: 14px; }
+  .flag { margin-left: 8px; color: var(--warn); font-size: 11px; font-weight: 600; }
+  .flag.bad { color: var(--alarm); }
+
+  .bar {
+    height: 8px;
+    margin: 8px 0 4px;
+    border-radius: 4px;
+    background: var(--bg);
+    overflow: hidden;
+  }
+  .bar i {
+    display: block; height: 100%; width: 0;
+    background: var(--accent);
+    transition: width .4s ease;
+  }
+  .bar i.warn { background: var(--warn); }
+  .bar i.bad { background: var(--alarm); }
+
+  .sub {
+    margin: 0;
+    color: var(--muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  .sub b { color: var(--ink); font-weight: 600; }
+  .sub b.warn { color: var(--warn); }
+  .sub b.bad { color: var(--alarm); }
+  .sub.note { margin-top: 4px; font-size: 11px; }
+
+  .section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+  .section-note { max-width: 65%; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; text-align: right; }
+  .agent-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-top: 10px; }
+  .agent-state { color: var(--muted); font-size: 22px; font-weight: 650; }
+  .agent-state.busy { color: var(--accent); }
+  .agent-phase { display: block; color: var(--muted); font-size: 13px; }
+  .agent-elapsed { color: var(--ink); font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+  .agent-steps { display: flex; align-items: center; gap: 6px; margin-top: 14px; }
+  .step { padding: 3px 7px; border-radius: 5px; background: var(--bg); color: var(--muted); font-size: 11px; font-weight: 600; }
+  .step.done { color: var(--accent); }
+  .step.now { background: var(--accent); color: var(--bg); }
+  .step.now.warn { background: var(--warn); }
+  .step-link { height: 1px; flex: 1; background: var(--line); }
+  .current-work { margin-top: 7px; color: var(--muted); font-size: 12px; }
+
+  .last-card { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+  .last-empty { color: var(--muted); font-size: 12px; }
+  .last-head { display: flex; align-items: baseline; gap: 8px; }
+  .result { font-size: 12px; font-weight: 700; }
+  .result.ok { color: var(--accent); }
+  .result.warn { color: var(--warn); }
+  .result.bad { color: var(--alarm); }
+  .last-total { font-size: 21px; font-variant-numeric: tabular-nums; }
+  .last-age { margin-left: auto; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .turn-track { display: flex; height: 10px; margin-top: 9px; border-radius: 5px; background: var(--bg); overflow: hidden; }
+  .turn-track i { display: block; height: 100%; width: 0; transition: width .4s ease; }
+  .turn-wait { background: var(--warn); }
+  .turn-rest { background: var(--accent); }
+  .turn-track.bad .turn-wait { background: var(--alarm); }
+  .turn-legend { display: flex; justify-content: space-between; gap: 12px; margin-top: 4px; color: var(--muted); font-size: 11px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+  .chip { padding: 2px 7px; border-radius: 5px; background: var(--bg); color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .error-box { margin-top: 10px; padding: 7px 9px; border-left: 2px solid var(--alarm); background: var(--bg); color: var(--alarm); font-size: 12px; overflow-wrap: anywhere; }
+  .error-box strong { display: block; font-size: 11px; }
+
+  .chart-row { margin-top: 14px; }
+  .chart-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 12px; }
+  .chart-head span { color: var(--muted); }
+  .chart-head b { text-align: right; font-variant-numeric: tabular-nums; }
+  .chart-track { display: flex; height: 10px; margin-top: 6px; border-radius: 5px; background: var(--bg); overflow: hidden; }
+  .chart-track i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .4s ease; }
+  .chart-track i.warn { background: var(--warn); }
+  .chart-track i.bad { background: var(--alarm); }
+  .chart-track .window-folded { background: var(--idle); }
+  .chart-track .window-held { background: var(--accent); }
+  .chart-note { display: flex; justify-content: space-between; margin-top: 3px; color: var(--muted); font-size: 10px; }
+  .memory-chain { display: flex; gap: 8px; margin-top: 14px; }
+  .chain-stat { flex: 1; padding: 7px; border-radius: 8px; background: var(--bg); text-align: center; }
+  .chain-stat b { display: block; font-size: 18px; font-variant-numeric: tabular-nums; }
+  .chain-stat span { color: var(--muted); font-size: 11px; }
+
+  .facts { margin: 10px 0 0; display: flex; flex-direction: column; gap: 8px; }
+  .fact { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+  .fact[hidden] { display: none; }
+  .fact .k { flex: none; color: var(--muted); font-size: 13px; }
+  .fact .v { max-width: 76%; text-align: right; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; font-size: 14px; font-weight: 550; }
+  .fact .v.warn { color: var(--warn); }
+  .fact .v.bad { color: var(--alarm); }
+
+  @media (max-width: 380px) {
+    .connection { font-size: 0; gap: 0; }
+    .meter .head { display: block; }
+    .meter .head .value { display: block; text-align: left; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .bar i, .turn-track i, .chart-track i { transition: none; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="mark"><span class="x">X</span>Knot</div>
+  <a class="back" href="/">← chat</a>
+  <nav class="tabs" aria-label="board">
+    <a href="/about">About you</a>
+    <a href="/persona">Persona</a>
+    <a href="/sys" class="active" aria-current="page">System monitoring</a>
+    <a href="/settings">Settings</a>
+  </nav>
+  <span class="spacer"></span>
+  <span class="connection" role="status" aria-live="polite">
+    <span class="dot" id="dot" role="img" aria-label="connecting"></span>
+    <span id="connection-text">Connecting</span>
+  </span>
+</header>
+<main id="main">
+  <h1>System</h1>
+  <p class="lead" id="lead">Waiting for the board…</p>
+
+  <div class="attention" id="attention" role="alert" hidden>
+    <strong>Attention</strong>
+    <span id="attention-text"></span>
+  </div>
+
+  <section>
+    <div class="section-head"><h2>Agent</h2><span class="section-note" id="agent-model">…</span></div>
+    <div class="agent-head">
+      <div>
+        <span class="agent-state" id="agent-state">Waiting</span>
+        <span class="agent-phase" id="agent-phase">Reading the loop…</span>
+      </div>
+      <span class="agent-elapsed" id="agent-elapsed"></span>
+    </div>
+    <div class="agent-steps" id="agent-steps" aria-label="Turn progress">
+      <span class="step" data-stage="0">Prompt</span><i class="step-link"></i>
+      <span class="step" data-stage="1">Model</span><i class="step-link"></i>
+      <span class="step" data-stage="2">Tools</span><i class="step-link"></i>
+      <span class="step" data-stage="3">Save</span>
+    </div>
+    <div class="current-work" id="agent-work" hidden></div>
+
+    <div class="last-card">
+      <div class="last-empty" id="last-empty">No completed turns this boot</div>
+      <div id="last-data" hidden>
+        <div class="last-head">
+          <span class="result" id="last-result">…</span>
+          <strong class="last-total" id="last-total">…</strong>
+          <span class="last-age" id="last-age"></span>
+        </div>
+        <div class="turn-track" id="last-track" role="img" aria-label="Last turn timing">
+          <i class="turn-wait" id="last-wait"></i><i class="turn-rest" id="last-rest"></i>
+        </div>
+        <div class="turn-legend"><span id="last-first"></span><span id="last-rest-label"></span></div>
+        <div class="chips">
+          <span class="chip" id="last-requests"></span>
+          <span class="chip" id="last-rounds"></span>
+          <span class="chip" id="last-tools"></span>
+        </div>
+      </div>
+      <div class="error-box" id="agent-error-row" hidden><strong id="agent-error-label">Error</strong><span id="agent-error"></span></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Context &amp; memory</h2>
+    <div class="chart-row">
+      <div class="chart-head"><span>Window</span><b id="context-window">…</b></div>
+      <div class="chart-track" id="window-track" role="img" aria-label="Window history"><i class="window-folded" id="window-folded"></i><i class="window-held" id="window-held"></i></div>
+      <div class="chart-note"><span>Folded</span><span>Held</span></div>
+    </div>
+    <div class="chart-row">
+      <div class="chart-head"><span id="context-prompt-label">Last prompt</span><b id="context-prompt">…</b></div>
+      <div class="chart-track" id="prompt-meter" role="meter" aria-label="Prompt budget used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="prompt-fill"></i></div>
+    </div>
+    <div class="chart-row">
+      <div class="chart-head"><span>Journal</span><b id="context-journal">…</b></div>
+      <div class="chart-track" id="journal-meter" role="meter" aria-label="Journal space used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="journal-fill"></i></div>
+    </div>
+    <div class="memory-chain">
+      <div class="chain-stat"><b id="journal-bands">…</b><span>Bands</span></div>
+      <div class="chain-stat"><b id="journal-nodes">…</b><span>Nodes</span></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Memory</h2>
+    <div class="meter">
+      <div class="head">
+        <span class="name"><span id="internal-name">Internal heap</span><span class="flag" id="internal-flag" hidden></span></span>
+        <span class="value"><b id="internal-free">…</b> free of <span id="internal-total">…</span> heap</span>
+      </div>
+      <div class="bar" id="internal-meter" role="meter" aria-label="Internal heap used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="Waiting for a reading"><i id="internal-bar"></i></div>
+      <p class="sub">Used <b id="internal-used">…</b> · largest free block <b id="internal-largest">…</b> · <b id="internal-allocs">…</b> allocated blocks</p>
+      <p class="sub note">The ESP32-S3 has 512 KB of physical SRAM. This row is only the memory registered as internal heap; firmware code and data, static stacks, and runtime reservations use the rest.</p>
+    </div>
+
+    <div class="meter">
+      <div class="head">
+        <span class="name"><span id="stack-name">Loop stack</span><span class="flag" id="stack-flag" hidden></span></span>
+        <span class="value"><b id="stack-free">…</b> left of <span id="stack-total">…</span></span>
+      </div>
+      <div class="bar" id="stack-meter" role="meter" aria-label="Loop stack peak used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="Waiting for a reading"><i id="stack-bar"></i></div>
+      <p class="sub">Peak used <b id="stack-used">…</b> since boot · overflow can crash or restart the board</p>
+    </div>
+
+    <div class="meter">
+      <div class="head">
+        <span class="name"><span id="heap-name">Total heap</span><span class="flag" id="heap-flag" hidden></span></span>
+        <span class="value"><b id="heap-free">…</b> free of <span id="heap-total">…</span></span>
+      </div>
+      <div class="bar" id="heap-meter" role="meter" aria-label="Total heap used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="Waiting for a reading"><i id="heap-bar"></i></div>
+      <p class="sub">Used <b id="heap-used">…</b> · PSRAM + internal · largest free block <b id="heap-largest">…</b> · lowest free since boot <b id="heap-low">…</b></p>
+    </div>
+  </section>
+
+  <section>
+    <h2>Board</h2>
+    <div class="facts">
+      <div class="fact"><span class="k">Uptime</span><span class="v" id="uptime">…</span></div>
+      <div class="fact"><span class="k">Restart cause</span><span class="v" id="boot">…</span></div>
+    </div>
+  </section>
+</main>
+
+<noscript><p>This page reads the board over HTTP, so it needs JavaScript.</p></noscript>
+
+<script>
+(() => {
+  "use strict";
+
+  const $ = (id) => document.getElementById(id);
+  const main = $("main");
+  const dot = $("dot");
+  const lead = $("lead");
+  const attention = $("attention");
+  const RESTART_FAULTS = ["panic", "interrupt watchdog", "task watchdog", "watchdog", "brownout"];
+  const INTERNAL_BLOCK_WARN = 16 * 1024;
+  let lastUpdate = null;
+  let timer = null;
+  let running = false;
+
+  /* Bytes as a person reads them. Heap is in the megabytes, internal and the
+   * loop stack in kilobytes or bytes, so the unit follows the number rather
+   * than rounding every figure to the same word. */
+  function bytes(n) {
+    if (n >= 1048576) return (n / 1048576).toFixed(1) + " MB";
+    if (n >= 1024) return Math.round(n / 1024) + " KB";
+    return n + " B";
+  }
+
+  function uptimeWord(s) {
+    const d = Math.floor(s / 86400);
+    const h = Math.floor((s % 86400) / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    if (d) return d + "d " + h + "h " + m + "m";
+    if (h) return h + "h " + m + "m";
+    if (m) return m + "m " + (s % 60) + "s";
+    return s + "s";
+  }
+
+  function timeWord(date) {
+    const two = (n) => String(n).padStart(2, "0");
+    return two(date.getHours()) + ":" + two(date.getMinutes()) + ":" + two(date.getSeconds());
+  }
+
+  function connection(online) {
+    const word = online ? "Live" : "Offline";
+    if ($("connection-text").textContent !== word)
+      $("connection-text").textContent = word;
+    dot.className = online ? "dot on" : "dot bad";
+    dot.setAttribute("aria-label", online ? "connected" : "not connected");
+    lead.classList.toggle("bad", !online);
+    lead.textContent = (location.host || "the board") + " · " +
+      (online ? "updated " + timeWord(lastUpdate) :
+       lastUpdate ? "offline · last updated " + timeWord(lastUpdate) : "offline · no readings yet");
+  }
+
+  function duration(ms) {
+    const seconds = Math.floor(ms / 1000);
+    if (seconds < 10) return (ms / 1000).toFixed(1) + "s";
+    if (seconds < 60) return seconds + "s";
+    return uptimeWord(seconds);
+  }
+
+  function counted(n, word) {
+    return n + " " + word + (n === 1 ? "" : "s");
+  }
+
+  function workWord(work) {
+    if (!work.requests && !work.rounds && !work.tools) return "No requests yet";
+    const parts = [counted(work.requests, "request")];
+    if (work.rounds) parts.push(counted(work.rounds, "tool round"));
+    if (work.tools) parts.push(counted(work.tools, "tool call"));
+    return parts.join(" · ");
+  }
+
+  function sentence(word) {
+    return word ? word.charAt(0).toUpperCase() + word.slice(1) : "";
+  }
+
+  function chartPercent(meterEl, fillEl, used, total) {
+    const pct = total ? Math.max(0, Math.min(100, used * 100 / total)) : 0;
+    fillEl.style.width = pct.toFixed(1) + "%";
+    meterEl.setAttribute("aria-valuenow", String(Math.round(pct)));
+    meterEl.setAttribute("aria-valuetext", Math.round(pct) + " percent used");
+    return pct;
+  }
+
+  function paintSteps(agent) {
+    const stage = { assemble: 0, request: 1, streaming: 1, decide: 1, execute: 2, commit: 3 };
+    const current = agent.busy ? agent.retryInMs ? 1 : agent.state === "idle" ? 0 : stage[agent.state] : -1;
+    document.querySelectorAll("#agent-steps .step").forEach((el) => {
+      const index = Number(el.dataset.stage);
+      el.className = "step" + (index === current ? " now" : index < current ? " done" : "");
+      if (index === current && agent.retryInMs) el.classList.add("warn");
+    });
+  }
+
+  function paintAgent(body) {
+    const agent = body.agent;
+    const last = body.lastTurn;
+    const context = body.context;
+    const journal = body.journal;
+    const noTurn = last.result === "none";
+
+    $("agent-state").textContent = agent.busy
+      ? agent.mode === "turn" ? "Running" : "Housekeeping"
+      : "Idle";
+    $("agent-state").className = "agent-state" + (agent.busy ? " busy" : "");
+    let phase = agent.busy || agent.phase !== "idle" ? sentence(agent.phase) : "";
+    if (agent.tool) phase += ": " + agent.tool;
+    if (agent.retryInMs) phase += " · next attempt in " + duration(agent.retryInMs);
+    $("agent-phase").textContent = phase;
+    $("agent-elapsed").textContent = agent.busy ? duration(agent.elapsedMs) : "";
+    $("agent-model").textContent = agent.model || "Not configured";
+    paintSteps(agent);
+
+    $("agent-work").hidden = !agent.busy;
+    $("agent-work").textContent = workWord(agent) +
+      (agent.attempts ? " · retry " + agent.attempts : "");
+
+    const resultWord = { ok: "OK", error: "Error", cancelled: "Cancelled" }[last.result] || "None";
+    $("last-empty").hidden = !noTurn;
+    $("last-data").hidden = noTurn;
+    $("last-result").textContent = resultWord;
+    $("last-result").className = "result" + (last.result === "error" ? " bad" : last.result === "cancelled" ? " warn" : " ok");
+    $("last-total").textContent = duration(last.totalMs);
+    $("last-age").textContent = duration(last.ageMs) + " ago";
+
+    const total = last.totalMs;
+    const first = Math.min(last.firstByteMs, total);
+    const incomplete = !first && last.result !== "ok";
+    const waitPct = incomplete ? 100 : total ? first * 100 / total : 0;
+    $("last-track").className = "turn-track" + (last.result === "error" ? " bad" : "");
+    $("last-track").setAttribute("aria-label", duration(total) + " total; " +
+      (first ? duration(first) + " before the first byte" : "no first byte"));
+    $("last-wait").style.width = waitPct.toFixed(1) + "%";
+    $("last-rest").style.width = (total ? 100 - waitPct : 0).toFixed(1) + "%";
+    $("last-first").textContent = first ? "First byte " + duration(first) : "No first byte";
+    $("last-rest-label").textContent = first ? "Response " + duration(total - first) : "";
+    $("last-requests").textContent = counted(last.requests, "request");
+    $("last-requests").hidden = !last.requests;
+    $("last-rounds").textContent = counted(last.rounds, "tool round");
+    $("last-rounds").hidden = !last.rounds;
+    $("last-tools").textContent = counted(last.tools, "tool call");
+    $("last-tools").hidden = !last.tools;
+
+    const currentError = agent.busy && (agent.errorCode || agent.error);
+    const errorCode = currentError ? agent.errorCode : last.result === "error" ? last.errorCode : "";
+    const errorText = currentError ? agent.error : last.result === "error" ? last.error : "";
+    $("agent-error-row").hidden = !errorCode && !errorText;
+    $("agent-error-label").textContent = currentError ? "Current error" : "Last error";
+    $("agent-error").textContent = errorCode + (errorCode && errorText ? " · " : "") + errorText;
+
+    const turns = context.turns + context.covered;
+    const foldedPct = turns ? context.covered * 100 / turns : 0;
+    $("context-window").textContent = context.turns + " held · " + context.covered + " folded";
+    $("window-track").setAttribute("aria-label", context.covered + " turns folded, " + context.turns + " turns held");
+    $("window-folded").style.width = foldedPct.toFixed(1) + "%";
+    $("window-held").style.width = (turns ? 100 - foldedPct : 0).toFixed(1) + "%";
+
+    $("context-prompt-label").textContent = context.promptActive ? "Current prompt" : "Last prompt";
+    $("context-prompt").textContent = context.promptBytes
+      ? bytes(context.promptBytes) + " / " + bytes(context.budgetBytes)
+      : agent.busy ? "Assembling" : "None";
+    const promptPct = chartPercent($("prompt-meter"), $("prompt-fill"), context.promptBytes, context.budgetBytes);
+    $("prompt-fill").className = promptPct >= 100 ? "bad" : promptPct >= 90 ? "warn" : "";
+
+    $("context-journal").textContent = journal.available
+      ? bytes(journal.used) + " / " + bytes(journal.total) + (journal.refused ? " · refusing" : "")
+      : "Unavailable";
+    const journalPct = chartPercent($("journal-meter"), $("journal-fill"), journal.used, journal.total);
+    $("journal-fill").className = journal.refused || !journal.available || journalPct >= 95
+      ? "bad" : journalPct >= 85 ? "warn" : "";
+    $("journal-bands").textContent = String(journal.bands);
+    $("journal-nodes").textContent = String(journal.nodes);
+  }
+
+  function flag(el, level, text) {
+    el.hidden = !level;
+    el.className = "flag" + (level ? " " + level : "");
+    el.textContent = level ? text : "";
+  }
+
+  /* Every bar shows used space, so a longer bar always means more pressure.
+   * Thresholds still use the free fraction: a warning says the reading needs
+   * attention; red says it is below the page's failure-margin threshold. The
+   * 16 KB contiguous-block warning matches the board's large TLS record size:
+   * scattered free bytes cannot stand in for one block of that size. */
+  function meter(bar, meterEl, freeEl, totalEl, usedEl, free, total, warnPct, alarmPct, extraWarn) {
+    const freePct = total ? Math.max(0, Math.min(100, free * 100 / total)) : 0;
+    const usedPct = total ? 100 - freePct : 0;
+    const level = freePct < alarmPct ? "bad" : (freePct < warnPct || extraWarn) ? "warn" : "";
+    bar.style.width = usedPct.toFixed(1) + "%";
+    bar.className = level;
+    freeEl.textContent = bytes(free);
+    totalEl.textContent = bytes(total);
+    usedEl.textContent = Math.round(usedPct) + "%";
+    meterEl.setAttribute("aria-valuenow", String(Math.round(usedPct)));
+    meterEl.setAttribute("aria-valuetext", Math.round(usedPct) + " percent used, " + bytes(free) + " free of " + bytes(total));
+    return level;
+  }
+
+  function paint(body) {
+    paintAgent(body);
+
+    const heapLevel = meter($("heap-bar"), $("heap-meter"), $("heap-free"), $("heap-total"), $("heap-used"),
+                            body.heapFree, body.heapTotal, 10, 5, false);
+    $("heap-largest").textContent = bytes(body.heapLargest);
+    $("heap-low").textContent = bytes(body.heapLow);
+    flag($("heap-flag"), heapLevel, "Low memory");
+
+    const lowBlock = body.internalLargest < INTERNAL_BLOCK_WARN;
+    const internalLevel = meter($("internal-bar"), $("internal-meter"), $("internal-free"), $("internal-total"), $("internal-used"),
+                                body.internalFree, body.internalTotal, 10, 5, lowBlock);
+    $("internal-largest").textContent = bytes(body.internalLargest);
+    $("internal-largest").className = lowBlock ? "warn" : "";
+    $("internal-allocs").textContent = String(body.internalAllocs);
+    flag($("internal-flag"), internalLevel,
+         internalLevel === "bad" ? "Low memory" : lowBlock ? "Low contiguous block" : "Low memory");
+
+    const stackLevel = meter($("stack-bar"), $("stack-meter"), $("stack-free"), $("stack-total"), $("stack-used"),
+                             body.stack, body.stackTotal, 20, 10, false);
+    flag($("stack-flag"), stackLevel, "Low stack");
+
+    $("uptime").textContent = uptimeWord(body.uptime);
+    const reason = body.boot || "unknown";
+    const restartFault = RESTART_FAULTS.includes(reason);
+    $("boot").textContent = reason;
+    $("boot").className = restartFault ? "v bad" : "v";
+    const notices = [];
+    if (restartFault) notices.push("Restart cause: " + reason + ".");
+    if (body.journal.refused) notices.push("The journal is refusing writes; new turns may not be preserved.");
+    if (!body.journal.available) notices.push("The journal is unavailable; this session cannot be preserved.");
+    attention.hidden = notices.length === 0;
+    const attentionText = notices.join(" ");
+    if ($("attention-text").textContent !== attentionText)
+      $("attention-text").textContent = attentionText;
+
+    lastUpdate = new Date();
+    main.classList.remove("stale");
+    connection(true);
+  }
+
+  async function poll() {
+    if (document.hidden || running) return;
+    running = true;
+    clearTimeout(timer);
+    try {
+      const res = await fetch("/api/sys", { cache: "no-store" });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      paint(await res.json());
+    } catch (err) {
+      main.classList.add("stale");
+      connection(false);
+    } finally {
+      running = false;
+      if (!document.hidden) timer = setTimeout(poll, 1000);
+    }
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    clearTimeout(timer);
+    if (!document.hidden) poll();
+  });
+
+  poll();
+})();
+</script>
+</body>
+</html>

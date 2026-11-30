@@ -1,0 +1,34 @@
+# Build output
+build/
+build-*/
+build*.log
+sdkconfig
+sdkconfig.old
+sdkconfig.ble
+sdkconfig.ble.old
+managed_components/
+dependencies.lock
+!boards/k10/dependencies.lock
+
+# Local secrets and per-machine configuration
+.env
+*.local
+wifi.local.env
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# Editor and OS noise
+.DS_Store
+.idea/
+.vscode/
+
+# Ad-hoc edit backups
+*.bak
+*.bak-*
+
+# Working material for the extraction itself
+.work/

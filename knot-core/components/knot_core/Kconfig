@@ -1,0 +1,112 @@
+menu "Knot core"
+
+config KNOT_DISPLAY
+    bool "Draw on the panel: logo, log and conversation"
+    default y
+    help
+        Builds the character grid and the task that paints it. On, the boot
+        shows the mark while the slower half of a start runs, then hands the
+        screen to a terminal face: the log tail above, the conversation below.
+        Off, the firmware is the serial link alone - no grid, no font, no task,
+        and 190 KB of flash and 19 KB of RAM come back. The board boots the
+        same either way; every view call becomes a no-op.
+
+config KNOT_CANVAS_THORVG
+    bool "Rasterize the drawing canvas with ThorVG"
+    depends on KNOT_DISPLAY
+    default n
+    help
+        Uses ThorVG's single-threaded software renderer on the drawing canvas.
+        Bitmap text and RGB565 images are converted into the same ordered scene.
+        An oversized image or a ThorVG error falls back to the built-in band
+        rasterizer. Other panel faces never call ThorVG. The ARGB canvas cache
+        needs 4 bytes per canvas pixel, preferably in PSRAM.
+
+config KNOT_MIC
+    bool "Hear: the microphone"
+    default y
+    help
+        Builds the ESP32 PDM microphone backend. A board with no microphone
+        turns this off and compiles a backend whose open answers -1: the
+        recorder is never offered and boot says only the cable is heard.
+
+config KNOT_SPEAKER
+    bool "Speak: the speaker"
+    default y
+    help
+        Builds the DAC speaker backend. A board with no speaker turns this off
+        and compiles a backend whose open answers -1: playback is never offered
+        and the agent answers in text alone.
+
+config KNOT_SPEECH
+    bool "Hear and speak in the cloud: speech in, speech out, meetings"
+    default y
+    help
+        Builds the modules that carry a voice: a take streamed to a
+        transcription service and read back as a question, an answer synthesized
+        to a WAV on the card, a meeting's transcript written one line per take,
+        and a request with no identity for both.
+
+        Off, the `voice` row is not offered and each module compiles an absent
+        backend whose calls answer "nothing here": the loop's idle hook is
+        unchanged, a turn is text alone, and the chat key says why it does
+        nothing. This is a memory choice, not a hardware one - the microphone
+        and the speaker may still be there - so the board that turns it off is
+        one whose DRAM cannot hold a recording's buffers beside the TLS
+        handshake. The K10 has PSRAM and leaves this on.
+
+config KNOT_CAMERA
+    bool "See: the camera"
+    default n
+    help
+        Builds a board's camera port and offers the `look` row: one frame is
+        captured, encoded as JPEG, and described by a vision model. This is a
+        per-board choice because a board without a sensor cannot serve it; the
+        board sets this and provides the four functions in `knot/camera.h`.
+        Off, the core compiles the port's absent backend, `present` answers
+        false, the row is never offered, and no camera driver is linked.
+
+config KNOT_USB_STORAGE
+    bool "Serve the TF card as a USB drive"
+    depends on IDF_TARGET_ESP32S3
+    default n
+    help
+        Builds the USB mass-storage backend - the drive's execution half, which
+        lives in the provisioning image beside BLE pairing. One boot of that
+        image spends itself as the TF card instead of the debug port. The two
+        want the same peripheral, so no boot is both.
+
+        The ask itself (the settings card's long B) is the image switch's, in
+        the board's boot_switch.c, and is always present; it writes the boot
+        intent and names the provisioning slot. This symbol only decides whether
+        the drive's own code enters the provisioning image.
+
+        The ESP32 has no USB device peripheral, so this symbol does not exist
+        there. Off on a board that has one, the build links the absent backend
+        for the execution half, which answers "cannot", and the core is the same
+        bytes either way.
+
+config KNOT_SD
+    bool "Store: the TF card"
+    default y
+    help
+        Builds the SPI card backend, which carries voice, the inbox, the
+        session scratch and the band archive. A board with no slot turns this
+        off and compiles a backend that reports no card at boot: turns still run
+        off the board's own flash, with less to offer.
+
+config KNOT_VIEW_SETUP
+    bool "The Wi-Fi setup face"
+    default n
+    help
+        Builds the full-screen guide a board shows when it has raised its own
+        setup hotspot: the hotspot's name and passphrase, the page's address, and
+        one sentence about what the radio is doing. It is a face like the
+        terminal and the widget slot, opened by the board rather than walked to
+        by a key.
+
+        Off, the three view calls answer "no" and the face is not linked. A board
+        whose only display is the cable never needs it; the K10 does, because
+        its panel is the only place the hotspot's password can be read.
+
+endmenu

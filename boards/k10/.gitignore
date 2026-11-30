@@ -1,0 +1,3 @@
+# A bench network is a local secret, not a product fact.
+wifi.local.env
+sdkconfig.defaults.local

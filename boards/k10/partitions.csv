@@ -1,0 +1,27 @@
+# 16 MB flash: two app slots (4 MB each) and one LittleFS volume for the rest.
+#
+# The two app slots are the dual image: `factory` is the agent, `ota_0` is the
+# provisioning image (BLE Wi-Fi setup). The bootloader reads `ota_data` to pick
+# the slot - the agent writes otadata to name `ota_0` on a "provision" ask, and
+# the provisioning image erases otadata to fall back to `factory` on `done` (see
+# main/boot_switch.c).
+#
+# One volume holds everything that outlives a boot: the journal, the three files
+# that say who the agent is, the skills, and whatever a tool writes. It is one
+# filesystem rather than a raw region plus a card, because a filesystem is what
+# makes a write a power cut interrupted recoverable, and because a second medium
+# is a second copy to keep in step.
+#
+#   nvs      24 KB   Wi-Fi calibration and settings
+#   phy      4 KB    RF calibration
+#   ota_data 8 KB    which app slot the bootloader boots
+#   factory  4 MB    the agent image
+#   ota_0    4 MB    the provisioning (BLE) image
+#   knotfs   7.88 MB journal.bin, prompt/, skills/, everything a tool writes
+
+nvs,      data, nvs,     0x9000,   0x6000,
+phy_init, data, phy,     0xf000,   0x1000,
+ota_data, data, ota,     0x10000,  0x2000,
+factory,  app,  factory, 0x20000,  0x400000,
+ota_0,    app,  ota_0,   0x420000, 0x400000,
+knotfs,   data, littlefs, 0x820000, 0x7E0000

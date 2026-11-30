@@ -1,0 +1,22 @@
+# The Python here is a set of scripts, not a package: each one puts the shared
+# tool or tester directory on `sys.path` before importing from it, so an import
+# written below that line is the shape the layout requires rather than a
+# mistake. Every other rule applies, because a tool that a person runs to
+# service a board is held to the same bar as the code that board runs.
+#
+# `make lint` lives in knot-core/; `.github/workflows/check.yml` runs the same
+# command, so a green lint on a desk and a green lint in CI mean one thing.
+
+target-version = "py39"
+
+# A line that runs long is a sentence, not a defect; this is the width at which
+# one is worth wrapping.
+line-length = 100
+
+[lint]
+# The set is written down because ruff 0.17 changed what a config without
+# `select` means: the same files that passed on a desk went red on a runner that
+# installed the newest one. These four are the set this tree has always been
+# held to.
+select = ["E4", "E7", "E9", "F"]
+ignore = ["E402"]

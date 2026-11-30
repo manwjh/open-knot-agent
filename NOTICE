@@ -1,0 +1,48 @@
+open-knot-agent
+Copyright 2026 XKnot
+
+Licensed under the Apache License, Version 2.0 (see LICENSE). This file records
+the third-party works the repository uses or redistributes; it does not change
+their licenses.
+
+## Redistributed in this repository
+
+- **QR Code generator library (C)** - Copyright (c) Project Nayuki, MIT License.
+  Source: https://www.nayuki.io/page/qr-code-generator-library
+  File: `boards/k10/main/qrcodegen/` (the license text is in the file headers).
+
+- **Terminus Font** - Copyright (c) 2012 Dimitar Toshkov Zhekov, with Reserved
+  Font Name "Terminus Font"; Copyright (c) 2013 Kim Silkebækken, Nikolay Pavlov
+  and Carl X. Su. SIL Open Font License 1.1.
+  File: `knot-core/assets/font/terminus-8x16.bdf`; the full license is
+  `terminus-8x16.LICENSE.txt` beside it.
+
+- **zhengge-dianhei-16** - Copyright 2026 yzdnn; Copyright 2020 The
+  DotGothic16 Project Authors. SIL Open Font License 1.1.
+  File: `knot-core/assets/font/zhengge-dianhei-16.bdf`; the full license is
+  `zhengge-dianhei-16.LICENSE.txt` beside it.
+
+- **Panel and splash bitmaps** - `knot-core/src/view/font_data.c`,
+  `icon_data.c` and `splash_logo.c` are generated from the two fonts and from
+  `knot-core/assets/logo/xknot-mark.png`.
+
+## Fetched at build time (not vendored)
+
+The board project fetches these through the ESP-IDF component manager; each
+keeps its own license in its component directory:
+
+- **ThorVG 1.1.2** (`espressif/thorvg`) - MIT. The board applies
+  `boards/k10/patches/thorvg-1.1.2-no-threads.patch`.
+- **esp32-camera 2.0.16** (`espressif/esp32-camera`) - Apache-2.0. The board
+  applies the two `esp32-camera-2.0.16-*.patch` patches.
+- **esp_lcd_ili9341**, **littlefs**, **esp_websocket_client**, **esp-sr**,
+  **esp_tinyusb** and their transitive dependencies - each under the license
+  declared by its component.
+
+## Hardware documentation and trademarks
+
+The DFRobot UNIHIKER K10 name, the DFR0992 schematic and the DFRobot product
+documentation belong to DFRobot. This repository is an independent firmware
+build for that hardware; the pin maps and part numbers here were taken from the
+public schematic and DFRobot's published libraries, as recorded in
+`boards/k10/docs/k10-bsp.md`.

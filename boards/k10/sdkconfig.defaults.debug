@@ -1,0 +1,15 @@
+# The web-debug overlay for the agent image.
+#
+# sdkconfig.defaults ships the chat page (CONFIG_KNOT_WEB=y) and leaves the
+# ASR/TTS trace pages and the /api/log, /api/boot endpoints out. This overlay
+# turns those on for the speech-path bring-up, layered on top the same way the
+# provisioning image's sdkconfig.defaults.ble is:
+#
+#   SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.debug" idf.py build
+#
+# The debug pages exist to watch the speech path while it is being built, not
+# to talk to the agent, so a shipped board leaves this overlay out: the pages
+# are then not embedded and their routes are not registered. The agent and
+# settings pages are not debug; they stay regardless of this flag.
+
+CONFIG_KNOT_WEB_DEBUG=y

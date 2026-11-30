@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>翻译 App · 符号与隔离条预览</title>
+<style>
+  :root {
+    --lang-a: #2563EB;   /* 原文语言 · 蓝 */
+    --lang-b: #C2410C;   /* 译文语言 · 橙 */
+    --ink: #1f2937;
+    --muted: #6b7280;
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, "PingFang SC", "Segoe UI", "Noto Sans SC", sans-serif;
+    max-width: 440px;
+    margin: 0 auto;
+    padding: 28px 16px 48px;
+    color: var(--ink);
+    background: #f4f5f7;
+    line-height: 1.6;
+  }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  .sub { color: var(--muted); font-size: 13px; margin: 0 0 24px; }
+  section { margin-bottom: 28px; }
+  h2 { font-size: 13px; color: var(--muted); margin: 0 0 10px; letter-spacing: .5px; }
+  .card { background: #fff; border-radius: 12px; padding: 16px; box-shadow: 0 1px 2px rgba(0,0,0,.05); }
+
+  /* 一、符号 */
+  .icons { display: flex; gap: 28px; align-items: flex-end; }
+  .icon-cell { text-align: center; }
+  .icon-cell svg { display: block; margin: 0 auto 6px; }
+  .icon-cell .lbl { font-size: 11px; color: var(--muted); }
+
+  /* 二、记录示例 */
+  .record .line { display: flex; gap: 8px; padding: 5px 0; align-items: baseline; }
+  .record .line.orig { color: var(--lang-a); }
+  .record .line.trans { color: var(--lang-b); }
+  .record .line .mark { flex: 0 0 auto; display: inline-flex; align-items: center; transform: translateY(2px); }
+  .record .line .txt { font-size: 15px; }
+  .record .gap { height: 10px; }
+
+  /* 三、隔离条 */
+  .bar { display: flex; border-radius: 8px; overflow: hidden; font-size: 13px; font-weight: 600; }
+  .bar .half { flex: 1; text-align: center; padding: 8px 0; }
+  .bar.solid .half.a { background: var(--lang-a); color: #fff; }
+  .bar.solid .half.b { background: var(--lang-b); color: #fff; }
+  .bar.tint { margin-top: 8px; }
+  .bar.tint .half.a { background: rgba(37,99,235,.12); color: var(--lang-a); }
+  .bar.tint .half.b { background: rgba(194,65,12,.12); color: var(--lang-b); }
+  .legend { font-size: 11px; color: var(--muted); margin-top: 8px; }
+  .note { font-size: 12px; color: var(--muted); border-left: 3px solid #d1d5db; padding-left: 10px; margin-top: 10px; }
+</style>
+</head>
+<body>
+  <h1>翻译 App · 符号与隔离条</h1>
+  <p class="sub">轻量符号 + 段内按句切分 + 颜色呼应</p>
+
+  <section>
+    <h2>一、符号（原文 / 译文）</h2>
+    <div class="card">
+      <div class="icons">
+        <div class="icon-cell">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" style="color: var(--lang-a)"><path d="M11 4 L5 8 L11 12" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <div class="lbl">原文 · 左尖角</div>
+        </div>
+        <div class="icon-cell">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" style="color: var(--lang-b)"><path d="M5 4 L11 8 L5 12" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <div class="lbl">译文 · 右尖角</div>
+        </div>
+      </div>
+      <div class="note">16px 视窗、仅两条斜线，像素极少；用 <code>currentColor</code> 让它随语言色（蓝/橙）自动着色，无需双色版。</div>
+    </div>
+  </section>
+
+  <section>
+    <h2>二、记录示例（段内按句切分）</h2>
+    <div class="card record">
+      <div class="line orig">
+        <span class="mark"><svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M11 4 L5 8 L11 12" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+        <span class="txt">The quick brown fox jumps over the lazy dog.</span>
+      </div>
+      <div class="line trans">
+        <span class="mark"><svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M5 4 L11 8 L5 12" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+        <span class="txt">敏捷的棕色狐狸跳过了懒狗。</span>
+      </div>
+      <div class="gap"></div>
+      <div class="line orig">
+        <span class="mark"><svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M11 4 L5 8 L11 12" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+        <span class="txt">It was a bright, sunny morning.</span>
+      </div>
+      <div class="line trans">
+        <span class="mark"><svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M5 4 L11 8 L5 12" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+        <span class="txt">那是个晴朗的早晨。</span>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>三、中间隔离条（各占 1/2）</h2>
+    <div class="bar solid">
+      <div class="half a">English</div>
+      <div class="half b">中文</div>
+    </div>
+    <div class="bar tint">
+      <div class="half a">English</div>
+      <div class="half b">中文</div>
+    </div>
+    <div class="legend">实底版：色块填语言色、文字用白；浅底版：色块用低透明语言色、文字用纯语言色。两种语言标识色都避开纯白。</div>
+  </section>
+</body>
+</html>
