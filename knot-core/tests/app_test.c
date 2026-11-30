@@ -1215,13 +1215,6 @@ static void the_canvas_model_draws_a_shape_no_rule_names(void)
     char stat[240];
     size_t ct = 0;
 
-    /* The core registers `screen` on the app table at init; the suite does the
-     * same so the canvas turn's single-tool offer can render it. The row is
-     * gated on the panel, so the observed caps must name one before the turn
-     * can find the tool to run. */
-    knot_tools_register_app(knot_canvas_tools(&ct), ct);
-    knot_tools_set_observed(KNOT_CAP_PANEL);
-
     knot_host_display_attach(true);
     (void)knot_view_start(NULL);
     knot_host_net_linked(true);
@@ -1231,11 +1224,25 @@ static void the_canvas_model_draws_a_shape_no_rule_names(void)
     knot_core.ready = true;
 
     probe("canvas model: the page is up", app_settle("canvas") == 0);
+    probe("canvas model: the canvas is the page", knot_app_is_canvas());
+
     probe("canvas model: the turn knobs are set",
           knot_settings_set("llm.key", "k-1") == KNOT_SET_OK &&
           knot_settings_ready() == KNOT_READY_OK);
     knot_core.cfg.prompt_budget = KNOT_PROMPT_DEFAULT;
     knot_core.cfg.max_tool_rounds = KNOT_TOOL_ROUNDS;
+
+    /* The table the turn reads is the one set immediately before it: entering
+     * the page runs its own setup, and the app row is gated on the panel. The
+     * count is read from the table before the call, never beside it: argument
+     * evaluation order is not a place to rely on. */
+    const knot_tool_t *canvas_tools = knot_canvas_tools(&ct);
+    knot_tools_register_app(canvas_tools, ct);
+    knot_tools_set_observed(KNOT_CAP_PANEL);
+    char offered[KNOT_TOOLS_OFFER_MAX];
+    size_t offered_n = knot_tools_render_named("screen", offered, sizeof offered);
+    probe("canvas model: screen is offered",
+          offered_n > 2 && strstr(offered, "\"screen\"") != NULL);
 
     /* The fixture answers with one screen draw: a closed four-point outline
      * built from path/to/close, the strokes a model uses for any figure. */
