@@ -28,7 +28,7 @@ The `v0.6.0` tag and commit in the source repository remain the reference point
 for the import; this file records the boundary so a future sync can diff against
 it.
 
-## Post-export fixes
+## Post-export changes
 
 These landed in this repository after the export and are not in `137edc4`:
 
@@ -38,3 +38,11 @@ These landed in this repository after the export and are not in `137edc4`:
   operation tripped ESP-IDF's `esp_task_stack_is_sane_cache_disabled` assert and
   panicked. The fix keeps the HTTP task on the socket and gives the write to the
   worker. It is a candidate for the next upstream commit.
+- `knot-core/src/app/app_agent.c`: on the agent page, B short with nothing in
+  flight now toggles the global mouth switch (the one the translate page's B and
+  the navigation row's speaker icon already use); a turn in flight still wins
+  and cancels. Version 0.6.2.
+
+Both changes are upstream in `xknot-eco-hardware` now: `07bcb95` (`v0.6.1`) and
+`18b370d` (`v0.6.2`). The import source remains `137edc4` / `v0.6.0`; a future
+sync can diff the four commits.

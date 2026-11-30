@@ -12,7 +12,8 @@ status: active
 > chat or stops capture and confirms its joined input, except on the meeting page, where it starts an idle meeting and resumes a
 > paused one. A double takes a photo into the conversation and A long comes back to it.
 > B short interrupts the page that is up, except on the meeting page, where it pauses an open
-> meeting and resumes a paused one. B long stops the app that is up - on the meeting
+> meeting and resumes a paused one. On the agent with nothing in flight, B short is the mouth's
+> switch: answers spoken or text. B long stops the app that is up - on the meeting
 > page it ends the meeting (from the idle or paused state, never while recording) and writes its summary;
 > the pages themselves are reached by voice.
 
@@ -148,7 +149,7 @@ spent; it does not also count as a short press.
 
 | Screen | B short |
 | --- | --- |
-| agent | interrupt the current turn, if any |
+| agent | interrupt the current turn, if any; with nothing in flight, toggle the mouth (answers spoken or text) |
 | translate | interrupt the current translation, if any; the page keeps listening |
 | meeting | pause an open meeting; resume a paused one. An idle page has nothing for it (A short starts) |
 | setup card | close the card, back to the page underneath |
@@ -165,7 +166,7 @@ spent; it does not also count as a short press.
   the meeting - from the idle or paused state, never while recording - and leaves the ended page,
   where the same long press starts the next meeting.
 - Every key waits its own double window before a single acts: 300 ms for A, 200 ms for B. B's is
-  shorter because its single press is the interrupt.
+  shorter because its single press is the interrupt, or the mouth switch when the agent is idle.
 - The pages themselves are reached by voice - "open the meeting", "switch to the clock" - not by
   a key; a page named in words is entered before a turn exists.
 - Zoom is the terminal cell (one or two), a panel setting; no key changes it.
@@ -296,7 +297,7 @@ claim writes a log line naming the owner; a refused page start is what sets `fau
 | `/api/app` state, resources, held | implemented |
 | Translate text channel: a web box, one sentence at a time, a row in the same chat, channel ink on the glass | implemented |
 | Terminal body is the conversation; the process is a transient note, and the logs are off the glass | implemented |
-| A short (chat), B short (interrupt), B long (stop) | implemented |
+| A short (chat), B short (interrupt; mouth when idle), B long (stop) | implemented |
 | A long (home / settings card) | implemented |
 | Cable `app`/`res` rows and LED signal | implemented |
 | Turn/TTS runtime `WIRE TURN SPEAKER` claims | implemented |

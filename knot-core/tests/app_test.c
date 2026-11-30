@@ -1087,10 +1087,12 @@ static void a_short_key_is_a_conversation_key(void)
     chat_press_once();
     probe("the next press closes it", !knot_chat_on());
 
-    /* B with nothing in flight never leaves the page. */
+    /* B with nothing in flight never leaves the page; it is the mouth's switch.
+     * The tests below assume the cable's setting, so put it back. */
     menu_tap();
     probe("B short leaves an idle agent alone",
           strcmp(knot_app_name(), "tui") == 0);
+    knot_mouth_set(-1);
 
     /* A turn in flight is what B interrupts: the tap asks the loop to stop, and
      * the loop takes it at its next boundary. */
@@ -1122,6 +1124,30 @@ static void a_short_key_is_a_conversation_key(void)
 
     (void)app_settle("tui");
     knot_host_mic_attach(false);
+}
+
+/* The agent's B key is the turn's interrupt while a turn is in flight, and the
+ * mouth's switch when there is nothing to interrupt. The two meanings cannot
+ * collide: the busy branch returns before the switch. */
+static void agent_b_is_the_mouth_when_idle(void)
+{
+    knot_core.state = KNOT_STATE_IDLE;
+    knot_core.has_question = false;
+    knot_core.ready = true;
+    (void)app_settle("tui");
+
+    knot_mouth_set(-1);
+    if (!knot_mouth_speak())
+        knot_mouth_set(1);
+    probe("the agent starts with the mouth open", knot_mouth_speak());
+
+    knot_app_key_b();
+    probe("B short on an idle agent closes the mouth", !knot_mouth_speak());
+    probe("B short opens no turn", !knot_core.has_question);
+
+    knot_app_key_b();
+    probe("B short opens the mouth again", knot_mouth_speak());
+    probe("the agent page stays up", knot_app_is_agent());
 }
 
 /* The canvas page is cold until it is engaged. The A key is the person's
@@ -1724,6 +1750,7 @@ int main(void)
     a_meeting_key_pauses();
     long_b_on_the_ended_page_starts_the_next();
     a_short_key_is_a_conversation_key();
+    agent_b_is_the_mouth_when_idle();
     the_canvas_a_key_engages_a_cold_page();
     the_canvas_model_draws_a_shape_no_rule_names();
     the_agenda_chat_still_claims_for_the_agent();

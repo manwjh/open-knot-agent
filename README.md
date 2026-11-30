@@ -111,6 +111,7 @@ account replaces them.
 | [`knot-core/doc/glossary.md`](knot-core/doc/glossary.md) | one word, one meaning |
 | [`boards/README.md`](boards/README.md) | what a board owns, and how to add one |
 | [`boards/k10/README.md`](boards/k10/README.md) | the K10 build, hardware facts and provisioning |
+| [`CHANGELOG.md`](CHANGELOG.md) | what changed in each release |
 
 ## License
 

@@ -153,7 +153,7 @@ still needs a clause in the sentence is a word with two meanings, and section 10
 | work | The page's foreground activity, one of `IDLE`/`LISTEN`/`THINK`/`EXEC`, composed once in `knot/state.h` and read by the status row and the web. Not the loop's seven states. | `include/knot/state.h` |
 | input | The ear: `OFF`/`ARMING`/`HEARING`/`SETTLING`. HEARING means speech is being turned into text now; the recorder's states are device facts, not this. | `include/knot/state.h` |
 | output | The mouth's activity: `QUIET`/`SYNTH`/`SOUND`. Distinct from the switch `voice.speak`. | `include/knot/state.h` |
-| voice switch | Whether answers will be spoken (`voice.speak`), the expectation a person reads from the mouth icon. Not the same as **output**, and not the capability: with `tts.enable` off the switch reads off and no speech is requested. | `include/knot/state.h`, `src/voice/ear.c` |
+| voice switch | Whether answers will be spoken: the `voice.speak` setting, or the mouth override a B press or `voice speak` leaves until power-off. It is the expectation a person reads from the mouth icon. Not the same as **output**, and not the capability: with `tts.enable` off the switch reads off and no speech is requested. | `include/knot/state.h`, `src/voice/ear.c` |
 | speech capability | One of `asr.enable` (this board hears) and `tts.enable` (this board speaks). Independent switches for a deployment whose provider offers one direction and not the other; off is no request of that kind, not a quieter answer. | `src/settings/settings.c`, `web/settings.html` |
 
 ## 8. Settings and the destructive verbs
