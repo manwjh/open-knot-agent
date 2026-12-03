@@ -24,7 +24,9 @@ keys, and what the firmware adds on top of the core.
 
 The K10 boots into the clock, not the terminal: the splash mark gives way to the
 companion, the hour in the top-right, the date under it, the nearest next event
-and the two key hints. It is a full-bleed face - no navigation or status row -
+and the two key hints. The clock runs at 20 fps for a small idle vocabulary -
+breath, blink, star twinkle, three orbiters, a warm minute pulse - and drops
+back to the quiet tempo on every other page. It is a full-bleed face - no navigation or status row -
 and keeps four small facts in its top-left corner. `A` opens the invited chat,
 `B` mutes or interrupts, and a long `A` is still home. A cable `app tui` asks for
 the agent page directly; the agent, translate, meeting and canvas pages keep

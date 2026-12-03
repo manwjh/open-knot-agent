@@ -14,8 +14,9 @@ thinking; the board does the living.
 
 ![The K10 clock](knot-core/doc/assets/clock-k10.png)
 
-The K10 rests as a clock: an original companion, the hour, the date and the
-nearest next thing, on an OLED-black field. It is a visual language borrowed
+The K10 rests as a clock: an original companion that breathes, blinks and
+twinkles, the hour, the date and the nearest next thing, on an OLED-black
+field. It is a visual language borrowed
 from the Muse Charm, not Meta's artwork; the agent is one key away. Meta, Muse,
 Muse Charm and Jolly are trademarks of Meta Platforms; this project is not
 affiliated with Meta and ships no Meta artwork.

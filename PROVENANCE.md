@@ -48,6 +48,7 @@ Both changes are upstream in `xknot-eco-hardware` now: `07bcb95` (`v0.6.1`) and
 sync can diff the four commits.
 
 The 0.7.0 visual identity - the Muse-inspired palette, the original Momo boot
-mark and the full-bleed clock - is a change in this repository, not in
-`137edc4`, and is not upstream in the private tree yet. It uses no Meta assets;
+mark and the full-bleed clock - and the 0.7.1 idle animation are changes in
+this repository, not in `137edc4`, and are not upstream in the private tree
+yet. It uses no Meta assets;
 the companion is original and the digits are stroked for this face.

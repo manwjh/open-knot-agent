@@ -3,6 +3,16 @@
 All notable changes to this project are documented here. The project follows
 semantic versioning from the 0.6 line; the K10 is the reference board.
 
+## [0.7.1] - 2026-12-03
+
+### Added
+
+- The clock companion is alive: it breathes, blinks, twinkles its antenna star,
+  and three small orbiters circle it. A new minute flashes the hour warm; a
+  speaking turn opens the mouth; listening puts an ice catchlight in the eyes.
+- The clock asks the presenter for a 50 ms cadence (20 fps), while every other
+  page keeps its quiet 100 ms tempo. Only the changed strips are transferred.
+
 ## [0.7.0] - 2026-12-03
 
 ### Changed

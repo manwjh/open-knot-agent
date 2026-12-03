@@ -1295,6 +1295,8 @@ static bool canvas_fits(void)
  * slideshow; text arriving does not, so the two tempos stay separate. */
 static uint32_t tempo(void)
 {
+    if (g.face >= 0 && g_faces[g.face]->frame_ms)
+        return g_faces[g.face]->frame_ms;
     return knot_canvas_board_shown() ? CANVAS_MS : FRAME_MS;
 }
 

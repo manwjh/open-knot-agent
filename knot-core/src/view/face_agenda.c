@@ -46,6 +46,28 @@ static int g_rows;
 static int g_hour = -1;
 static int g_minute;
 
+/* The idle animation. It is deliberately a small vocabulary - a breath, a
+ * blink, a star and three orbiters - because the clock is a watch, not a
+ * screensaver; the point is that the companion is alive, not that the glass is
+ * busy. Everything is integer math: the core may not call libm outside the
+ * canvas language. */
+static uint32_t g_now;
+static int g_bob;
+static bool g_blink;
+static bool g_speaking;
+static bool g_listening;
+static uint32_t g_pulse_until;
+static int g_last_minute = -1;
+
+/* sin(2*pi*i/32) * 31, rounded. The table gives the orbit and the breath an
+ * integer sine without a float in the core. */
+static const int8_t SINE[32] = {
+     0,   6,  12,  18,  23,  27,  30,  31,
+    31,  30,  27,  23,  18,  12,   6,   0,
+    -6, -12, -18, -23, -27, -30, -31, -31,
+   -30, -27, -23, -18, -12,  -6,   0,   0
+};
+
 /* The no-fix hour is the same dim the rest of the UI uses. */
 static const uint8_t CLOCK_DASH = 11;   /* '-' in the digit table */
 
@@ -77,6 +99,14 @@ static void read_clock(void)
 
     g_hour = (int)(secs / 3600);
     g_minute = (int)(secs / 60 % 60);
+
+    /* A new minute is the one moment the hour changes; give it a short warm
+     * flash so the clock is visibly alive even when the companion is still. */
+    const int minute = g_hour * 60 + g_minute;
+
+    if (g_last_minute >= 0 && minute != g_last_minute)
+        g_pulse_until = knot_time_mono_ms() + 700u;
+    g_last_minute = minute;
 }
 
 static int weekday_of(int64_t epoch, int offset)
@@ -164,7 +194,9 @@ static void time_line(uint16_t *line, int width, int y)
     read_clock();
 
     const uint16_t paper = screen_paper_rgb();
-    const uint16_t ink = screen_ink_rgb(g_hour < 0 ? INK_DIM : INK_TEXT);
+    const bool pulse = g_pulse_until && (int32_t)(g_now - g_pulse_until) < 0;
+    const uint16_t ink = screen_ink_rgb(g_hour < 0 ? INK_DIM :
+                                        pulse ? INK_WARN : INK_TEXT);
 
     for (int i = 0; i < width; i++)
         line[i] = paper;
@@ -208,45 +240,127 @@ static void time_line(uint16_t *line, int width, int y)
 static void mascot_line(uint16_t *line, int width, int y)
 {
     const uint16_t paper = screen_paper_rgb();
+    const uint16_t cream = CLOCK_CREAM;
+    const uint16_t butter = CLOCK_BUTTER;
+    const uint16_t ice = screen_ink_rgb(INK_ACCENT);
+    const uint16_t blush = CLOCK_BLUSH;
+    const int top = CLOCK_MASCOT_TOP + g_bob;
+    const int mx = (width - CLOCK_MASCOT_W) / 2;
+    const int cx = width / 2;
+    const int cy = top + 64;
 
     for (int i = 0; i < width; i++)
         line[i] = paper;
 
-    const int my = y - CLOCK_MASCOT_TOP;
-    const int mx = (width - CLOCK_MASCOT_W) / 2;
+    /* A slow ring of ice dots behind the body. It breathes with the companion
+     * and is sparse enough that the face stays black. */
+    const int radius = 76 + SINE[(g_now / 180u) & 31u] / 8;
+    const int dy = y - cy;
 
-    if (my < 0 || my >= CLOCK_MASCOT_H)
-        return;
+    if (dy >= -radius - 2 && dy <= radius + 2) {
+        const int rlo = (radius - 1) * (radius - 1);
+        const int rhi = (radius + 2) * (radius + 2);
 
-    const uint8_t *bits = knot_splash_logo[my];
+        for (int x = 0; x < width; x++) {
+            const int dx = x - cx;
+            const int d2 = dx * dx + dy * dy;
 
-    for (int x = 0; x < CLOCK_MASCOT_W; x++) {
-        const int px = mx + x;
-
-        if (px < 0 || px >= width)
-            continue;
-        if (!(bits[x / 8] & (0x80u >> (x % 8))))
-            continue;
-
-        line[px] = my < 20 ? CLOCK_BUTTER : CLOCK_CREAM;
+            if (d2 < rlo || d2 > rhi)
+                continue;
+            if (((x * 5 + y * 3 + (int)(g_now / 50u)) & 7) == 0)
+                line[x] = ice;
+        }
     }
 
-    /* Two soft cheeks, a few pixels wide. They sit inside the body, so they
-     * are drawn after the mask rather than cut into it: a cheek is colour,
-     * not a hole. */
-    for (int cheek = 0; cheek < 2; cheek++) {
-        const int cx = mx + (cheek ? 86 : 42);
-        const int cy = CLOCK_MASCOT_TOP + 68;
+    /* Three small orbiters, one ice and two butter, on a 2.5 s circuit. */
+    for (int k = 0; k < 3; k++) {
+        const int ang = (int)((g_now / 80u + (uint32_t)k * 10u) & 31u);
+        const int sx = cx + (SINE[ang] * 76) / 31;
+        const int sy = cy + (SINE[(ang + 8) & 31] * 76) / 31;
 
-        if (y < cy - 4 || y > cy + 4)
+        if (sy != y)
             continue;
+        line[sx] = k == 0 ? ice : butter;
+        if (sx + 1 < width)
+            line[sx + 1] = paper;
+    }
 
-        const int dy = y - cy;
-        const int half = 5 - (dy < 0 ? -dy : dy) / 2;
+    const int my = y - top;
 
-        for (int x = cx - half; x <= cx + half; x++)
-            if (x >= 0 && x < width)
-                line[x] = CLOCK_BLUSH;
+    if (my >= 0 && my < CLOCK_MASCOT_H) {
+        const uint8_t *bits = knot_splash_logo[my];
+
+        for (int x = 0; x < CLOCK_MASCOT_W; x++) {
+            const int px = mx + x;
+
+            if (px < 0 || px >= width)
+                continue;
+            if (!(bits[x / 8] & (0x80u >> (x % 8))))
+                continue;
+
+            line[px] = my < 20 ? (g_now / 300u & 1u ? butter : cream) : cream;
+        }
+
+        /* The two cheeks sit inside the body. */
+        for (int cheek = 0; cheek < 2; cheek++) {
+            const int bx = mx + (cheek ? 86 : 42);
+            const int by = top + 68;
+
+            if (y < by - 4 || y > by + 4)
+                continue;
+
+            const int ey = y - by;
+            const int half = 5 - (ey < 0 ? -ey : ey) / 2;
+
+            for (int x = bx - half; x <= bx + half; x++)
+                if (x >= 0 && x < width)
+                    line[x] = blush;
+        }
+
+        /* The eyes are holes in the mask. A blink fills the hole and leaves a
+         * thin closed lid; open eyes keep a one-pixel catchlight. */
+        static const int eyes[2] = { 48, 79 };
+
+        for (int e = 0; e < 2; e++) {
+            const int ex = mx + eyes[e];
+
+            if (g_blink) {
+                if (y >= top + 53 && y <= top + 65) {
+                    for (int x = ex - 6; x <= ex + 6; x++)
+                        if (x >= 0 && x < width)
+                            line[x] = cream;
+                }
+                if (y == top + 59) {
+                    for (int x = ex - 5; x <= ex + 5; x++)
+                        if (x >= 0 && x < width)
+                            line[x] = paper;
+                }
+            } else if (y == top + 56 && ex - 3 >= 0 && ex - 3 < width) {
+                line[ex - 3] = g_listening ? ice : cream;
+            }
+        }
+
+        /* A mouth that opens while the speaker is making sound. */
+        if (g_speaking) {
+            const int mh = 2 + (int)((g_now / 70u) % 3u);
+            const int mouth_y = top + 80;
+
+            if (y >= mouth_y - mh / 2 && y <= mouth_y + mh / 2) {
+                for (int x = mx + 57; x <= mx + 69; x++)
+                    if (x >= 0 && x < width)
+                        line[x] = paper;
+            }
+        }
+
+        /* A tiny cross of light beside the antenna star. */
+        if (my >= 4 && my <= 5) {
+            const int sx = mx + 64;
+            const int reach = g_now / 240u & 1u ? 4 : 2;
+
+            for (int x = sx - reach; x <= sx + reach; x++)
+                if (x >= 0 && x < width)
+                    line[x] = butter;
+        }
     }
 }
 
@@ -401,6 +515,17 @@ static void draw_hints(screen_t *s)
  * live in `band`. */
 static void draw(screen_t *s, const knot_view_status_t *status)
 {
+    g_now = knot_time_mono_ms();
+    g_bob = (SINE[(g_now / 125u) & 31u] * 2) / 31;
+    g_blink = (g_now % 4800u) < 180u;
+
+    knot_state_view_t board;
+    knot_state_read(&board);
+    g_speaking = board.output != KNOT_OUT_QUIET;
+    g_listening = board.input == KNOT_IN_HEARING ||
+                  board.input == KNOT_IN_SETTLING ||
+                  board.input == KNOT_IN_ARMING;
+
     screen_fill(s, INK_PAPER);
 
     draw_icons(s, status);
@@ -468,4 +593,5 @@ const view_face_t view_face_agenda = {
     .draw = draw,
     .band = band,
     .full = true,
+    .frame_ms = 50,
 };

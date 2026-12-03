@@ -69,6 +69,11 @@ typedef struct {
      * icons. A full face still gets the enter/draw/band calls; the presenter
      * skips the two chrome rows. */
     bool full;
+
+    /* A faster cadence for a face that moves. Zero keeps the presenter's
+     * normal tempo. The clock asks for 50 ms so its blink, breath and orbiters
+     * are not a slideshow; the rest of the pages keep the calm tempo. */
+    uint16_t frame_ms;
 } knot_face_t;
 
 #endif
