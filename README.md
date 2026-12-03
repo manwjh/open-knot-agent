@@ -5,14 +5,23 @@
 > the memory. One reference board - the DFRobot UNIHIKER K10, ESP32-S3 - proves
 > the whole path on real hardware.
 
+## What it looks like
+
+| Boot | Clock at rest | Idle animation |
+| --- | --- | --- |
+| <img src="knot-core/doc/assets/splash-k10.png" width="240" alt="The K10 boot picture: the Momo mark, open_muse_agent, and the tagline"> | <img src="knot-core/doc/assets/clock-k10.png" width="240" alt="The K10 clock: Momo, the hour, the date and the next event"> | <img src="knot-core/doc/assets/clock-anim.gif" width="240" alt="The K10 clock animation: breathing, blinking, star twinkle and three orbiters"> |
+
+The K10 rests as a clock, not a terminal: an original companion that breathes,
+blinks and twinkles, the hour, the date and the nearest next thing, on an
+OLED-black field. It is a visual language borrowed from the Muse Charm, not
+Meta's artwork; the agent is one key away.
+
 ## What this is
 
 An embedded system cannot hold a conversation, so this core does not try. It
 holds one turn in RAM, keeps what it remembers in internal flash, and streams a
 prompt that may be larger than the cache it reads from. The model does the
 thinking; the board does the living.
-
-![The K10 clock](knot-core/doc/assets/clock-k10.png)
 
 The K10 rests as a clock: an original companion that breathes, blinks and
 twinkles, the hour, the date and the nearest next thing, on an OLED-black
