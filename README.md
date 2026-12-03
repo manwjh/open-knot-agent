@@ -12,6 +12,14 @@ holds one turn in RAM, keeps what it remembers in internal flash, and streams a
 prompt that may be larger than the cache it reads from. The model does the
 thinking; the board does the living.
 
+![The K10 clock](knot-core/doc/assets/clock-k10.png)
+
+The K10 rests as a clock: an original companion, the hour, the date and the
+nearest next thing, on an OLED-black field. It is a visual language borrowed
+from the Muse Charm, not Meta's artwork; the agent is one key away. Meta, Muse,
+Muse Charm and Jolly are trademarks of Meta Platforms; this project is not
+affiliated with Meta and ships no Meta artwork.
+
 It is a core and a board, deliberately kept apart:
 
 - **`knot-core/`** is the agent: the loop, context, model, memory, tools, the

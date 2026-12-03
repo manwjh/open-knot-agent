@@ -1087,6 +1087,30 @@ static void paint_agenda(const view_face_t *m)
     if (m->draw)
         m->draw(&g.drawn, &g.status);
 
+    /* The clock is the whole glass. Its face has already put the small status
+     * icons, the date, the next event and the key hints on the grid; the
+     * presenter must not paint the navigation or status bars over them. */
+    if (m->full) {
+        for (int r = 0; r < g.drawn.rows; r++) {
+            strip_t st;
+
+            for (int at = 0; next_strip(&g.drawn, r, &at, &st);) {
+                uint32_t hash;
+
+                if (!m->band(r, st.first, st.lines, width, g.band, &hash))
+                    continue;
+                if (g.painted && hash == g.row_hash[st.slot])
+                    continue;
+
+                knot_display_blit(0, st.y, width, st.lines, g.band);
+                g.row_hash[st.slot] = hash;
+            }
+        }
+
+        g.painted = true;
+        return;
+    }
+
     for (int r = g.drawn.head; r < g.drawn.rows - g.drawn.foot; r++) {
         strip_t st;
 

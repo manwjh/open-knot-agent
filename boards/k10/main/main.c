@@ -219,7 +219,9 @@ static StaticTask_t g_loop_tcb;
 static StackType_t g_indicator_stack[INDICATOR_STACK / sizeof(StackType_t)];
 static StaticTask_t g_indicator_tcb;
 
-/* The boot's greeting is asked once, the first step the station has an address. */
+/* The boot's greeting is asked once, the first step the station has an address.
+ * A clock boot is not a conversation: the board rests on the companion, and a
+ * turn nobody can see must not run behind it. */
 static bool g_greeted;
 
 /* One turn at a time, forever, on a task whose stack is sized for a turn. */
@@ -241,7 +243,8 @@ static void run_loop(void *arg)
 
         if (!g_greeted && knot_board_net_up()) {
             g_greeted = true;
-            (void)knot_loop_greet();
+            if (knot_app_is_agent())
+                (void)knot_loop_greet();
         }
 
         /* The page's server follows the station's address, and a question a
@@ -595,6 +598,13 @@ void app_main(void)
         if (spent < SPLASH_MS)
             knot_delay_ms(SPLASH_MS - spent);
     }
+
+    /* The station boots as a clock, the way the Muse Charm rests: the mark,
+     * then the companion and the hour. The agent is one key away, and a cable
+     * `app tui` still asks for it directly. A meeting that was open is not a
+     * clock boot, so it is left to its own resume. */
+    if (panel == 0 && !knot_meeting_on())
+        (void)knot_app_set("agenda");
 
     /* From here the panel is the log window a person watches the agent in. */
     show_the_page(panel);

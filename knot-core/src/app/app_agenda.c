@@ -2,9 +2,13 @@
 
 #include "knot/audio.h"
 #include "knot/knot.h"
+#include "knot/settings.h"
+#include "knot/state.h"
 #include "knot_internal.h"
 #include "tts/tts.h"
 #include "voice/chat.h"
+#include "voice/ear.h"
+#include "voice/voice.h"
 
 #include <string.h>
 
@@ -45,8 +49,34 @@ void app_agenda_key_a(void)
 
 void app_agenda_key_b(void)
 {
-    if (knot_turn_busy())
+    /* A turn in flight is what B interrupts, the same half-duplex rule as the
+     * agent's. With nothing in flight the same key is the mouth's switch: the
+     * clock is the board at rest, and a person who wants it quiet should not
+     * have to navigate to the agent first. */
+    if (knot_core.ready &&
+        (knot_core.state != KNOT_STATE_IDLE || knot_core.has_question)) {
         knot_loop_cancel();
+        knot_play_stop();
+        return;
+    }
+
+    if (!knot_core.ready) {
+        knot_play_stop();
+        return;
+    }
+
+    const bool want = !knot_mouth_speak();
+
+    if (want && !knot_settings_tts_enabled()) {
+        knot_state_refuse("the TTS service is not configured or unavailable");
+        knot_play_stop();
+        return;
+    }
+
+    knot_mouth_set(want ? 1 : 0);
+
+    if (!want)
+        knot_voice_interrupt();
     knot_play_stop();
 }
 

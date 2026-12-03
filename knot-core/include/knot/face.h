@@ -62,6 +62,13 @@ typedef struct {
      * band face is the full-panel splash. */
     bool (*band)(int row, int first, int lines, int px_width,
                  uint16_t *px, uint32_t *hash);
+
+    /* A face that is the whole glass, not a page inside the chrome. The clock
+     * is one: its companion, hour and next event need the rows the navigation
+     * and status bars would otherwise hold, and it draws its own small status
+     * icons. A full face still gets the enter/draw/band calls; the presenter
+     * skips the two chrome rows. */
+    bool full;
 } knot_face_t;
 
 #endif

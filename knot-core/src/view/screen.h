@@ -47,7 +47,7 @@ typedef enum {
     INK_MARK,
     INK_BAR,
     INK_PAPER,
-    /* Not a hue. The cell's paper is the mark and the glyph is ordinary text,
+    /* Not a hue. The cell's paper is blush and the glyph is the black paper,
      * which is how the current app sits on the navigation row as a block rather
      * than a word. */
     INK_BADGE,

@@ -116,16 +116,13 @@ static void the_clock_schedule_and_voice_share_one_fixed_page(void)
     probe("agenda opens", knot_view_face_set("agenda") == 0);
     present();
 
-    probe("the date and weekday are visible", page_has("2026-11-05 Thu"));
-    probe("the nearest reminder is first",
-          row_with("09:30  first") >= 0 &&
-          row_with("09:30  first") < row_with("10:00  later"));
-    probe("the status names the next reminder",
-          page_has("NEXT") && page_has("09:30"));
+    probe("the date and weekday are visible", page_has("THU · NOV 5"));
+    probe("the clock names the nearest reminder", page_has("NEXT  09:30  first"));
+    probe("the far reminder is not on the clock", !page_has("later"));
 
     probe("A opens the ordinary chat", knot_chat_set(true));
     present();
-    probe("listening has an immediate status", page_has("LISTEN NEXT"));
+    probe("listening has an immediate key hint", page_has("A TALK"));
     probe("listening has an immediate body hint", page_has("Listening..."));
 
     knot_view_hear("hello", 5);
@@ -159,16 +156,16 @@ static void empty_states_say_what_is_actually_missing(void)
 {
     knot_host_clock_none(true);
     present();
-    probe("a schedule without a clock waits for a fix", page_has("waiting for clock"));
-    probe("it is not called an empty schedule", !page_has("no schedule"));
+    probe("a schedule without a clock waits for a fix", page_has("WAITING FOR CLOCK"));
+    probe("it is not called an empty schedule", !page_has("NO PLANS"));
 
     probe("an empty schedule is accepted", schedule(""));
     present();
-    probe("an actually empty schedule says so", page_has("no schedule"));
+    probe("an actually empty schedule says so", page_has("NO PLANS"));
 
     probe("a bad schedule row is refused", schedule("hourly 5 voice\n"));
     present();
-    probe("a parse failure is not shown as no schedule", page_has("schedule error"));
+    probe("a parse failure is not shown as no schedule", page_has("SCHEDULE ERROR"));
 
     knot_host_clock_none(false);
     knot_host_clock_set(NOW);

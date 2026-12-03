@@ -948,8 +948,8 @@ static void scan_view(void)
      * and the cell that only pads a short name are both the mark, and the
      * strokes on top of it are the ordinary text ink. */
     {
-        const uint16_t mark = screen_ink_rgb(INK_MARK);
-        const uint16_t text = screen_ink_rgb(INK_TEXT);
+        const uint16_t mark = screen_ink_rgb(INK_BADGE);
+        const uint16_t text = screen_ink_rgb(INK_PAPER);
         int stride;
         bool ground = false;
         bool letter = false;
@@ -976,7 +976,7 @@ static void scan_view(void)
             }
         }
 
-        probe("view: a badge block is orange behind white", ground && letter && pad);
+        probe("view: a badge block is blush behind black", ground && letter && pad);
     }
     /* A pictogram is a wide glyph, so it costs the grid nothing new: two cells,
      * one codepoint, drawn by the same path as a letter and read back as the

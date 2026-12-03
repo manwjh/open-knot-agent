@@ -18,6 +18,22 @@ The hardware record - pin map, power, memory placement and the sources each fact
 came from - is [`docs/k10-bsp.md`](docs/k10-bsp.md). This page is the build, the
 keys, and what the firmware adds on top of the core.
 
+## The clock at rest
+
+![The K10 clock](../../knot-core/doc/assets/clock-k10.png)
+
+The K10 boots into the clock, not the terminal: the splash mark gives way to the
+companion, the hour in the top-right, the date under it, the nearest next event
+and the two key hints. It is a full-bleed face - no navigation or status row -
+and keeps four small facts in its top-left corner. `A` opens the invited chat,
+`B` mutes or interrupts, and a long `A` is still home. A cable `app tui` asks for
+the agent page directly; the agent, translate, meeting and canvas pages keep
+their own chrome and their own B meanings.
+
+The clock is inspired by the Muse Charm's visual language (OLED black, a centred
+companion, ice blue, butter and blush); it is not affiliated with Meta and uses
+no Meta artwork.
+
 ## Build and flash
 
 ```sh
@@ -130,8 +146,8 @@ The board has two keys, on the XL9535, active low.
 
 | Key | Expander | Role |
 | --- | --- | --- |
-| A (left) | P1.4 | **the agent key**: a short press opens the agent's ear; the next short press stops capture and confirms the joined input, with no VAD-only auto-submit. On the meeting page that press starts an idle meeting and pauses or resumes an open one. Translate gives A the same open/confirm meaning for its own input. A double press is one photo, only on the agent page; a long press (800 ms) is home from anywhere, running the current scene's exit first; on the agent page it opens the settings card, where a long A asks for Wi-Fi provisioning and a long B hands the card to a PC as the USB drive |
-| B (right) | P0.2 | **the page key**: each app defines it. A short press (200 ms after release) is the page's interrupt or control - agent cancels its turn, or toggles the mouth when idle; translate toggles spoken translations, setup closes the card, canvas closes the picture. On the meeting page it starts an idle meeting, and writes the next section label once one is open. A long press is the page's stop, with the page staying up - agent stops its turn and voice, translate closes the record, meeting runs its stop (the last sentence, the summary, the folder). A layer has no long press |
+| A (left) | P1.4 | **the agent key**: a short press opens the agent's ear; the next short press stops capture and confirms the joined input, with no VAD-only auto-submit. On the clock that press opens and closes the invited chat the same way. On the meeting page that press starts an idle meeting and pauses or resumes an open one. Translate gives A the same open/confirm meaning for its own input. A double press is one photo, only on the agent page; a long press (800 ms) is home from anywhere, running the current scene's exit first; on the agent page it opens the settings card, where a long A asks for Wi-Fi provisioning and a long B hands the card to a PC as the USB drive |
+| B (right) | P0.2 | **the page key**: each app defines it. A short press (200 ms after release) is the page's interrupt or control - agent cancels its turn, or toggles the mouth when idle; on the clock it toggles the mouth when nothing is in flight and interrupts an invited turn otherwise; translate toggles spoken translations, setup closes the card, canvas closes the picture. On the meeting page it starts an idle meeting, and writes the next section label once one is open. A long press is the page's stop, with the page staying up - agent stops its turn and voice, translate closes the record, meeting runs its stop (the last sentence, the summary, the folder). A layer has no long press |
 
 A click waits its key's double window before it acts - 300 ms for A, 200 ms for B -
 because a second press may still turn it into a double. B never switches apps:

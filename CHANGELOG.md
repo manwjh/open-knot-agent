@@ -3,12 +3,28 @@
 All notable changes to this project are documented here. The project follows
 semantic versioning from the 0.6 line; the K10 is the reference board.
 
-## [Unreleased]
+## [0.7.0] - 2026-12-03
 
 ### Changed
 
 - The project and repository are renamed to **open_muse_agent**. The core stays
   `knot-core`, the board `knot-k10`, and the agent is still Knot.
+- The UI palette is now the Muse language: OLED black, warm cream, ice blue,
+  butter, coral and blush, with a near-black navigation band. The old mint
+  accent, deep-green bar and orange brand mark are gone.
+- The boot picture has a new original companion mark and the name
+  `open_muse_agent`, with the tagline `a little agent, everywhere`.
+- The K10 boots into the clock instead of the terminal. A cable `app tui` still
+  opens the agent page directly.
+
+### Added
+
+- A full-bleed clock: the companion centred, the hour in the top-right, the date
+  under it, the nearest next event, and two honest key hints (`A TALK`,
+  `B MUTE`). It skips the navigation and status rows and draws its own four
+  corner facts.
+- On the clock, B short with nothing in flight toggles the mouth; a turn in
+  flight still wins and cancels.
 
 ## [0.6.2] - 2026-11-30
 

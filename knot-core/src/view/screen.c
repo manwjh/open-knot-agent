@@ -4,32 +4,31 @@
 
 #include <string.h>
 
-/* The palette: seven inks on one paper, so a face names an intent and never a
- * value, and a different panel is one table. The badge is not an eighth hue: it
- * is the mark used as a cell's paper, with the text ink on top of it. The paper
- * is black and for now the
- * only paper there is - a terminal reads best as ink on nothing, and the panel
- * stops lighting a cell that has no text in it - except for the bar, which is a
- * band rather than a line, and so names a paper of its own: a deep green, dark
- * enough that the white words on it keep better than 10:1 and light enough that
- * the row still reads as a band.
+/* The palette: one OLED paper, a warm cream, a cool grey, and four accents. A
+ * face names an intent and never a value, so a different panel is one table. The
+ * badge is not an eighth hue: it is the blush used as a cell's paper, with the
+ * text ink on top of it. The paper is black - a terminal reads best as ink on
+ * nothing, and the panel stops lighting a cell that has no text in it - and the
+ * bar is a near-black band, dark enough that the cream words on it keep their
+ * lead and light enough that the row still reads as a band rather than a hole.
  *
- * The greys are a ladder rather than three unrelated greys: paper, dim, text at
- * roughly a quarter and nine tenths of white, so a face can rank its own lines by
- * brightness alone and a screenshot in greyscale still reads in the same order.
- * Every hue means one thing and nothing else - the mark is the brand, accent is
- * the board speaking, warn and error are the two ways a turn can go wrong - which
- * is what keeps a screen with seven colours from looking like a rainbow. */
+ * The greys are a ladder rather than unrelated greys: paper, dim, text at
+ * roughly a quarter and eighteen times the paper, so a face can rank its own
+ * lines by brightness alone and a screenshot in greyscale still reads in the
+ * same order. Every hue means one thing and nothing else - the mark is the
+ * cream the companion is drawn in, accent is the board speaking, warn and error
+ * are the two ways a turn can go wrong - which is what keeps a screen of nine
+ * inks from looking like a rainbow. */
 static const uint16_t INK_RGB[INK_COUNT] = {
-    0x5AEB,     /* dim: grey, for timestamps and chrome */
-    0xE71C,     /* text */
-    0x47F8,     /* accent: the board's own voice */
-    0xFD20,     /* warn */
-    0xF9C7,     /* error */
-    0xC201,     /* mark: the orange the artwork is drawn in */
-    0x09C4,     /* bar: the green the navigation and status rows are filled with */
+    0x8C73,     /* dim: cool grey, for timestamps and chrome */
+    0xF79C,     /* text: warm cream */
+    0xBEBE,     /* accent: ice blue, the board's own voice */
+    0xF62A,     /* warn: butter */
+    0xFC4F,     /* error: coral */
+    0xF79C,     /* mark: the cream the companion is drawn in */
+    0x1082,     /* bar: the near-black navigation and status band */
     0x0000,     /* paper */
-    0xC201,     /* badge: the mark, used as a cell's paper; the glyph is text */
+    0xF534,     /* badge: blush, used as a cell's paper; the glyph is text */
 };
 
 /* The box a codepoint without a glyph leaves behind. */
@@ -747,11 +746,11 @@ void screen_render_lines(const screen_t *s, int row, int first, int lines, uint1
         uint16_t fg = screen_ink_rgb((screen_ink_t)inks[c]);
 
         if ((screen_ink_t)inks[c] == INK_BADGE) {
-            const uint16_t paper = screen_ink_rgb(INK_MARK);
+            const uint16_t paper = screen_ink_rgb(INK_BADGE);
 
             for (int w = 0; w < width; w++)
                 fill_cell(out, c + w, s->cols, lines, paper, zoom);
-            fg = screen_ink_rgb(INK_TEXT);
+            fg = screen_ink_rgb(INK_PAPER);
         }
 
         draw_glyph(rows, width, out, c, s->cols, first, lines, fg, zoom);

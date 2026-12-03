@@ -12,8 +12,8 @@ status: active
 > chat or stops capture and confirms its joined input, except on the meeting page, where it starts an idle meeting and resumes a
 > paused one. A double takes a photo into the conversation and A long comes back to it.
 > B short interrupts the page that is up, except on the meeting page, where it pauses an open
-> meeting and resumes a paused one. On the agent with nothing in flight, B short is the mouth's
-> switch: answers spoken or text. B long stops the app that is up - on the meeting
+> meeting and resumes a paused one. On the agent or the clock with nothing in flight, B short is
+> the mouth's switch: answers spoken or text. B long stops the app that is up - on the meeting
 > page it ends the meeting (from the idle or paused state, never while recording) and writes its summary;
 > the pages themselves are reached by voice.
 
@@ -70,10 +70,6 @@ The K10 is 30×20: 1 navigation + 18 main + 1 status. At zoom 2 the main area is
   `l+`/`l-`, mouth `s*`/`s-`, link `w*`/`w+`/`w-`, health `h+`/`h>`/`h!`/`h-` - so the dump stays
   text and stays aligned.
 
-![Navigation row: listening, link up; not listening; access point](assets/navigation-icons/nav-row.png)
-
-![The icon set and what a row reads back](assets/navigation-icons/states.png)
-
 ### 2.3 Status row
 
 One row, owned by the active page. The presenter fixes its position and draws the band; the
@@ -91,7 +87,7 @@ The current choices:
 | meeting | `IDLE`, `ON` or `CLOSING`; `CONNECT` while the transcription socket opens |
 | setup | `SETUP`; `STATION`, `AP`, `WAIT` or `FAILED`; address |
 | canvas | `IDLE`, `THINK` or `EXEC` |
-| agenda | `LISTEN` or `BUSY` during an invited chat; `NEXT HH:MM` while a firing is due |
+| agenda / clock | full-bleed: no status row. The live row says `Listening...` or `BUSY`; the bottom carries `A TALK` / `B MUTE`; the next event row names the nearest firing |
 
 At 30 columns the page decides what to drop. A shared helper clips a field whole; it does not
 choose the page's priority.
@@ -145,6 +141,12 @@ in front - a picture, or the setup card - is closed first. On the agent itself t
 opens the settings card, the one face where the system's own state is read. Its release is
 spent; it does not also count as a short press.
 
+The clock is the one full-bleed face: it skips the navigation and status rows, draws four small
+corner facts of its own and gives the body to the companion, hour and next event. The status and
+navigation rules above describe every other page.
+
+![The clock at rest](assets/clock-k10.png)
+
 **B short** interrupts the page that is up:
 
 | Screen | B short |
@@ -154,7 +156,7 @@ spent; it does not also count as a short press.
 | meeting | pause an open meeting; resume a paused one. An idle page has nothing for it (A short starts) |
 | setup card | close the card, back to the page underneath |
 | canvas | close the picture, back to the caller |
-| agenda | interrupt the invited turn, if any; otherwise nothing |
+| agenda / clock | interrupt the invited turn, if any; with nothing in flight, toggle the mouth |
 
 - A short acts 300 ms after the release when no second press came.
 - A double acts on the second release; the chat does not toggle for it.

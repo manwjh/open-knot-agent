@@ -21,8 +21,8 @@
  *
  * The mark is still. A boot picture that moves is a picture of an animation; the
  * one that sits there is a picture of the board. */
-#define NAME    "xknot.si"
-#define TAGLINE "Every Where | Every Agents"
+#define NAME    "open_muse_agent"
+#define TAGLINE "a little agent, everywhere"
 
 #define LOGO_CELLS  (KNOT_SPLASH_LOGO_H / KNOT_FONT_CELL_H)
 #define GAP_CELLS   1
@@ -134,7 +134,7 @@ static void paint_tagline(void)
     if (g.status[0])
         ink = g.strong ? INK_TEXT : INK_DIM;
     else
-        ink = g.hint == KNOT_VIEW_HINT_NONE ? INK_TEXT : INK_ACCENT;
+        ink = g.hint == KNOT_VIEW_HINT_NONE ? INK_DIM : INK_ACCENT;
 
     if (!g.grid)
         return;

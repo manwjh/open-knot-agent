@@ -46,3 +46,8 @@ These landed in this repository after the export and are not in `137edc4`:
 Both changes are upstream in `xknot-eco-hardware` now: `07bcb95` (`v0.6.1`) and
 `18b370d` (`v0.6.2`). The import source remains `137edc4` / `v0.6.0`; a future
 sync can diff the four commits.
+
+The 0.7.0 visual identity - the Muse-inspired palette, the original Momo boot
+mark and the full-bleed clock - is a change in this repository, not in
+`137edc4`, and is not upstream in the private tree yet. It uses no Meta assets;
+the companion is original and the digits are stroked for this face.

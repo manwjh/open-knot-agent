@@ -24,7 +24,8 @@ their licenses.
 
 - **Panel and splash bitmaps** - `knot-core/src/view/font_data.c`,
   `icon_data.c` and `splash_logo.c` are generated from the two fonts and from
-  `knot-core/assets/logo/xknot-mark.png`.
+  `knot-core/assets/logo/momo.png`. The companion is original artwork for this
+  project. `clock_digits.c` is an original stroked numeral design, not a font.
 
 ## Fetched at build time (not vendored)
 
@@ -46,3 +47,8 @@ documentation belong to DFRobot. This repository is an independent firmware
 build for that hardware; the pin maps and part numbers here were taken from the
 public schematic and DFRobot's published libraries, as recorded in
 `boards/k10/docs/k10-bsp.md`.
+
+Meta, Muse, Muse Charm and Jolly are trademarks of Meta Platforms. This
+repository is not affiliated with or endorsed by Meta. The companion, the boot
+mark and the clock numerals are original artwork for this project; no Meta
+artwork, character or wordmark is included.

@@ -159,10 +159,14 @@ int main(int argc, char **argv)
         knot_mic_publish(&mic);
     }
 
-    if (strcmp(mode, "clock") == 0 || strcmp(mode, "agenda") == 0)
+    if (strcmp(mode, "splash") == 0) {
+        /* Leave the boot face up: this is the picture a cold boot draws before
+         * the volume is mounted. */
+    } else if (strcmp(mode, "clock") == 0 || strcmp(mode, "agenda") == 0) {
         knot_view_face_set("agenda");
-    else
+    } else {
         knot_view_face_set(g_ap ? "setup" : "tui");
+    }
 
     /* "agenda" plants a schedule so the list half has rows to show: the next
      * firing of each, nearest first, as the wall-clock hour a person reads. */

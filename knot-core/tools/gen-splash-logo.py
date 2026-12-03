@@ -3,7 +3,7 @@
 before the volume is mounted, and the bytes seeded into `logo.hex` when that
 file is absent.
 
-The source is `assets/logo/xknot-mark.png`. The mark is cropped to the pixels it
+The source is `assets/logo/momo.png`. The mark is cropped to the pixels it
 actually covers and fitted into the 128x128 square the boot layout reserves for
 it, so the artwork may be drawn on any canvas and still land centred.
 

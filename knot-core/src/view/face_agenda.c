@@ -1,210 +1,83 @@
 #include "face.h"
 
 #include "app/app_def.h"
+#include "knot/app.h"
+#include "clock_digits.h"
 #include "json/json.h"
 #include "knot/beat.h"
 #include "knot/config.h"
 #include "knot/knot.h"
+#include "knot/state.h"
 #include "knot/time.h"
+#include "splash.h"
 #include "voice/chat.h"
+#include "voice/ear.h"
 
 #include <stdio.h>
 #include <string.h>
 
-/* The agenda face: one surface, not four views. The top half is the hour -
- * seven-segment digits filled straight into the pixel band, the date and the
- * weekday on the grid above, the colon blinking with the seconds; before the
- * first fix the digits are a dim `--:--`. The bottom half is the schedule -
- * each row's next firing as its wall-clock hour "14:30  drink water", nearest
- * first - so one glance pairs the big clock above with the next thing due
- * below.
+/* The clock: the whole glass, not a page inside the navigation chrome. It
+ * borrows the Muse Charm's composition - an OLED-black field, the companion
+ * centred and edge-to-edge, the hour in the top-right corner, the date under
+ * it, and one next thing due at the bottom - and adapts it to the K10's
+ * portrait 240x320 panel and its two keys.
  *
- * The navigation and status rows are the presenter's chrome, shared with every
- * page. The bottom body row is the live hearing row: while the person speaks,
- * the sentence being recognised streams into it, so the page shows what the
- * board heard without leaving the glance. The page is passive - it reads the
- * beat's storage and the clock, and it never speaks or holds a resource on its
- * own. The beat's own account of what fired stays in beat/history.txt, off the
- * glass. */
+ * The companion is the same 128x128 mark the boot picture draws, so the board
+ * introduces itself with the same face it wears at rest. The hour is a thin
+ * stroked numeral set of its own, not the terminal font and not the old thick
+ * seven-segment glow: a watch face is read at a glance, and the thin strokes
+ * leave the companion the weight. The date, the next event and the key hints
+ * stay on the text grid, so the cable can read them back like every other face. */
 
-#define GLOW_TOP 0x47F8u   /* accent cyan, the base the glow rises from */
-#define WHITE    0xFFFFu
-#define BLACK    0x0000u
-#define DIM      0x5AEBu   /* the no-fix hour's grey */
+#define CLOCK_TIME_TOP 18
+#define CLOCK_TIME_W (5 * KNOT_CLOCK_DIGIT_W)
+#define CLOCK_MASCOT_TOP 82
+#define CLOCK_MASCOT_W 128
+#define CLOCK_MASCOT_H 128
 
-/* One digit's seven segments, one bit each, in the usual A-G order. */
-enum {
-    SEG_A = 1u << 0, SEG_B = 1u << 1, SEG_C = 1u << 2, SEG_D = 1u << 3,
-    SEG_E = 1u << 4, SEG_F = 1u << 5, SEG_G = 1u << 6
-};
+#define CLOCK_CREAM 0xF79Cu     /* the companion and the hour */
+#define CLOCK_BUTTER 0xF62Au    /* the little star above the head */
+#define CLOCK_BLUSH 0xF534u     /* the two cheeks */
+#define CLOCK_PAPER 0x0000u
 
-static const uint8_t DIGIT_SEGS[10] = {
-    SEG_A | SEG_B | SEG_C | SEG_D | SEG_E | SEG_F,          /* 0 */
-    SEG_B | SEG_C,                                          /* 1 */
-    SEG_A | SEG_B | SEG_G | SEG_E | SEG_D,                  /* 2 */
-    SEG_A | SEG_B | SEG_C | SEG_D | SEG_G,                  /* 3 */
-    SEG_F | SEG_G | SEG_B | SEG_C,                          /* 4 */
-    SEG_A | SEG_F | SEG_G | SEG_C | SEG_D,                  /* 5 */
-    SEG_A | SEG_F | SEG_E | SEG_D | SEG_C | SEG_G,          /* 6 */
-    SEG_A | SEG_B | SEG_C,                                  /* 7 */
-    SEG_A | SEG_B | SEG_C | SEG_D | SEG_E | SEG_F | SEG_G,  /* 8 */
-    SEG_A | SEG_B | SEG_C | SEG_D | SEG_F | SEG_G           /* 9 */
-};
-
-/* The grid and the geometry derived from it, settled by `enter`. */
 static screen_t *g_grid;
 static int g_rows;
-static int g_width;      /* panel pixels across */
 
-static int g_digit_w;    /* one digit's width */
-static int g_digit_h;    /* one digit's height */
-static int g_digit_top;  /* the digits' top pixel line */
-static int g_colon_w;    /* the colon's width */
-static int g_gap;        /* air between digits and the colon */
-static int g_thick;      /* a segment's thickness */
-static int g_left;       /* the left edge of the whole digit run */
-
-static int g_date_row;         /* the grid row the date and weekday sit on */
-static int g_digit_top_row;    /* the first grid row the digits own */
-static int g_digit_bottom_row; /* the last grid row the digits own */
-static int g_live_row;         /* the live hearing row, the bottom body row */
-
-static int g_hour;       /* 0..23, or -1 while there is no fix */
+static int g_hour = -1;
 static int g_minute;
-static bool g_colon_on;  /* the seconds' phase, for the blink */
 
-static uint16_t g_bright;  /* the glow's top colour */
-static uint16_t g_dark;    /* the glow's bottom colour */
+/* The no-fix hour is the same dim the rest of the UI uses. */
+static const uint8_t CLOCK_DASH = 11;   /* '-' in the digit table */
 
-/* A linear mix in RGB565, the same channel widths the panel's shading uses. */
-static uint16_t mix(uint16_t a, uint16_t b, int t, int max)
+static const char *const WEEKDAYS[7] = {
+    "MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"
+};
+
+static const char *const MONTHS[12] = {
+    "JAN", "FEB", "MAR", "APR", "MAY", "JUN",
+    "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"
+};
+
+static void read_clock(void)
 {
-    int ar = (a >> 11) & 31, ag = (a >> 5) & 63, ab = a & 31;
-    int br = (b >> 11) & 31, bg = (b >> 5) & 63, bb = b & 31;
-    int r, g, bl;
+    int64_t epoch;
 
-    if (max <= 0)
-        return b;
-
-    r = ar + (br - ar) * t / max;
-    g = ag + (bg - ag) * t / max;
-    bl = ab + (bb - ab) * t / max;
-    return (uint16_t)((r << 11) | (g << 5) | bl);
-}
-
-/* The glow at a pixel line: the top is the accent lifted toward white, the
- * bottom the accent sunk toward black, so the digits read as lit from above. */
-static uint16_t glow_at(int y)
-{
-    int t = y - g_digit_top;
-
-    if (t < 0)
-        t = 0;
-    if (t > g_digit_h)
-        t = g_digit_h;
-    return mix(g_bright, g_dark, t, g_digit_h);
-}
-
-/* A digit's left edge. The run is D0 gap D1 gap colon gap D2 gap D3, centred. */
-static int digit_left(int slot)
-{
-    int offset = slot * (g_digit_w + g_gap);
-
-    if (slot >= 2)
-        offset += g_colon_w + g_gap;
-    return g_left + offset;
-}
-
-/* The colon's left edge, between digit 1 and digit 2. */
-static int colon_left(void)
-{
-    return g_left + 2 * (g_digit_w + g_gap);
-}
-
-/* Which segment a pixel (relative to a digit's top-left) belongs to, or 0. */
-static uint8_t seg_at(int x, int y)
-{
-    const int hh = g_digit_h / 2 - g_thick;  /* a vertical bar's height */
-    const int g0 = g_digit_h / 2 - g_thick / 2;
-
-    if (y < 0 || y >= g_digit_h)
-        return 0;
-
-    if (y < g_thick)
-        return SEG_A;
-    if (y >= g0 && y < g0 + g_thick)
-        return SEG_G;
-    if (y >= g_digit_h - g_thick)
-        return SEG_D;
-
-    const bool left = x >= 0 && x < g_thick;
-    const bool right = x >= g_digit_w - g_thick && x < g_digit_w;
-
-    if (left || right) {
-        if (y >= g_thick && y < g_thick + hh)
-            return left ? SEG_F : SEG_B;
-        if (y >= g_digit_h / 2 && y < g_digit_h / 2 + hh)
-            return left ? SEG_E : SEG_C;
+    if (!knot_time_epoch(&epoch) || epoch <= 0) {
+        g_hour = -1;
+        g_minute = 0;
+        return;
     }
 
-    return 0;
+    const int offset = knot_local_offset();
+    int64_t local = epoch + (int64_t)offset * 60;
+    int64_t secs = local % 86400;
+
+    if (secs < 0)
+        secs += 86400;
+
+    g_hour = (int)(secs / 3600);
+    g_minute = (int)(secs / 60 % 60);
 }
-
-static void geometry(void)
-{
-    g_width = g_grid->cols * KNOT_FONT_CELL_W;
-    g_rows = g_grid->rows;
-
-    g_colon_w = 4;
-    g_gap = 3;
-
-    /* The digits, the colon and the air are the panel's width, and the digit
-     * shape is fixed, so the width decides the height. A two-to-one ratio
-     * lifts the digits toward filling the top half instead of a ribbon
-     * floating in a tall blank. */
-    const int room = g_width - g_colon_w - 4 * g_gap;
-
-    g_digit_w = room / 4;
-    if (g_digit_w < 16)
-        g_digit_w = 16;
-    if (4 * g_digit_w + g_colon_w + 4 * g_gap > g_width)
-        g_digit_w--;
-
-    g_digit_h = g_digit_w * 2;
-    g_thick = g_digit_h / 14;
-    if (g_thick < 3)
-        g_thick = 3;
-
-    const int run = 4 * g_digit_w + g_colon_w + 4 * g_gap;
-
-    g_left = (g_width - run) / 2;
-
-    /* The rows: navigation (0), the date (1), the digits (2..half), the
-     * schedule (half+1..), the live hearing row and the status row last. The
-     * halfway row splits the body into a clock above and a list below. */
-    g_date_row = 1;
-    g_digit_top_row = 2;
-    g_live_row = g_rows - 2;
-    g_digit_bottom_row = (g_date_row + g_live_row) / 2;
-
-    g_digit_top = screen_top(g_grid, g_digit_top_row);
-    const int bottom_px = screen_top(g_grid, g_digit_bottom_row) +
-                          screen_px(g_grid, g_digit_bottom_row);
-
-    if (g_digit_top + g_digit_h > bottom_px)
-        g_digit_h = bottom_px - g_digit_top;
-    else
-        g_digit_top += (bottom_px - g_digit_top - g_digit_h) / 2;
-
-    g_bright = mix(GLOW_TOP, WHITE, 1, 3);
-    g_dark = mix(GLOW_TOP, BLACK, 2, 3);
-}
-
-/* The local weekday name, Monday = 0. The epoch is a Thursday, so three is the
- * offset to Monday. */
-static const char *const WEEKDAYS[7] = {
-    "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"
-};
 
 static int weekday_of(int64_t epoch, int offset)
 {
@@ -218,142 +91,44 @@ static int weekday_of(int64_t epoch, int offset)
     return wd < 0 ? wd + 7 : wd;
 }
 
-static void read_clock(void)
+/* "THU · DEC 3", right-aligned under the hour. */
+static void date_line(int64_t epoch, int offset, char *out, size_t cap)
 {
-    int64_t epoch;
-
-    if (!knot_time_epoch(&epoch) || epoch <= 0) {
-        g_hour = -1;
-        g_minute = 0;
-        g_colon_on = false;
-        return;
-    }
-
-    const int offset = knot_local_offset();
-    int64_t local = epoch + (int64_t)offset * 60;
-    int64_t secs = local % 86400;
-
-    if (secs < 0)
-        secs += 86400;
-
-    g_hour = (int)(secs / 3600);
-    g_minute = (int)(secs / 60 % 60);
-    g_colon_on = ((int)(secs % 60) & 1) == 0;
-}
-
-/* The date and weekday on the grid above the digits; a board without a fix
- * says `--:--` quietly. */
-static void paint_date(screen_t *s, bool fix, int64_t epoch, int offset)
-{
-    if (!fix) {
-        screen_center(s, g_date_row, "--:--", INK_DIM);
-        return;
-    }
-
-    char line[KNOT_BEAT_ARGS + 16];
     char date[16];
+    int year, month, day;
 
-    knot_time_date(epoch, offset, date, sizeof date);
-    snprintf(line, sizeof line, "%s %s", date, WEEKDAYS[weekday_of(epoch, offset)]);
-    screen_center(s, g_date_row, line, INK_DIM);
-}
-
-/* Fill one pixel line of the digit area and the colon. */
-static void clock_line(uint16_t *line, int px_width, int y)
-{
-    const uint16_t paper = screen_paper_rgb();
-    const int dy = y - g_digit_top;
-    int digits[4];
-
-    for (int i = 0; i < px_width; i++)
-        line[i] = paper;
-
-    if (g_hour < 0) {
-        /* --:-- : every digit a dash, the colon dim too. */
-        const int g0 = g_digit_h / 2 - g_thick / 2;
-
-        if (dy >= g0 && dy < g0 + g_thick) {
-            for (int s = 0; s < 4; s++) {
-                const int x0 = digit_left(s);
-
-                for (int x = x0 + g_thick; x < x0 + g_digit_w - g_thick; x++)
-                    if (x >= 0 && x < px_width)
-                        line[x] = DIM;
-            }
-        }
+    if (!knot_time_date(epoch, offset, date, sizeof date) ||
+        sscanf(date, "%d-%d-%d", &year, &month, &day) != 3 ||
+        month < 1 || month > 12) {
+        snprintf(out, cap, "NO CLOCK");
         return;
     }
 
-    digits[0] = g_hour / 10;
-    digits[1] = g_hour % 10;
-    digits[2] = g_minute / 10;
-    digits[3] = g_minute % 10;
-
-    if (dy < 0 || dy >= g_digit_h)
-        return;
-
-    for (int s = 0; s < 4; s++) {
-        const int x0 = digit_left(s);
-        const uint8_t seg = DIGIT_SEGS[digits[s]];
-
-        for (int x = 0; x < g_digit_w; x++) {
-            const int ax = x0 + x;
-            uint8_t here;
-
-            if (ax < 0 || ax >= px_width)
-                continue;
-            here = seg_at(x, dy);
-            if (here && (seg & here))
-                line[ax] = glow_at(y);
-        }
-    }
-
-    /* The colon: two dots, blinking with the seconds. */
-    const int cx = colon_left();
-    const int dot_h = g_thick;
-    const int top_dot = g_digit_top + g_digit_h / 3 - dot_h / 2;
-    const int bot_dot = g_digit_top + g_digit_h * 2 / 3 - dot_h / 2;
-
-    if (g_colon_on) {
-        for (int x = cx; x < cx + g_colon_w; x++) {
-            if (x < 0 || x >= px_width)
-                continue;
-            if (y >= top_dot && y < top_dot + dot_h)
-                line[x] = glow_at(y);
-            if (y >= bot_dot && y < bot_dot + dot_h)
-                line[x] = glow_at(y);
-        }
-    }
+    (void)year;
+    snprintf(out, cap, "%s · %s %d", WEEKDAYS[weekday_of(epoch, offset)],
+             MONTHS[month - 1], day);
 }
 
-/* The local hour and minute of an epoch, "HH:MM". */
-static void hm(int64_t epoch, int offset, char *out, size_t cap)
+/* The nearest firing among the rows, and its index. */
+static int nearest_row(void)
 {
-    int64_t local = epoch + (int64_t)offset * 60;
-    int64_t secs = local % 86400;
-
-    if (secs < 0)
-        secs += 86400;
-    snprintf(out, cap, "%02d:%02d", (int)(secs / 3600), (int)(secs / 60 % 60));
-}
-
-/* The nearest firing among the rows, 0 when there is none or there is no fix. */
-static int64_t nearest_due(void)
-{
-    int64_t best = 0;
+    int best = -1;
+    int64_t due = 0;
     const int n = knot_beat_count();
 
     for (int i = 0; i < n; i++) {
         const int64_t d = knot_beat_next_due(i);
 
-        if (d > 0 && (best == 0 || d < best))
-            best = d;
+        if (d > 0 && (due == 0 || d < due)) {
+            due = d;
+            best = i;
+        }
     }
     return best;
 }
 
 /* The row's text: the words it will say. A `voice` reminder carries them in
- * the `text` field of its argument, so the list shows the words, not the JSON
+ * the `text` field of its argument, so the line shows the words, not the JSON
  * envelope. A row with no text reads as its tool name. */
 static void row_text(int index, char *out, size_t cap)
 {
@@ -374,94 +149,223 @@ static void row_text(int index, char *out, size_t cap)
     snprintf(out, cap, "%s", tool);
 }
 
-/* Collect every row's (due, text) into `due`/`text`, nearest first. */
-static int collect_rows(int64_t *due, char (*text)[KNOT_BEAT_ARGS], int max)
+/* The hour's pixels, in the wide numeral table. */
+static uint8_t digit_for(char c)
 {
-    int n = knot_beat_count();
-    int m = 0;
-
-    if (n > max)
-        n = max;
-
-    for (int i = 0; i < n; i++) {
-        const int64_t d = knot_beat_next_due(i);
-
-        if (d <= 0)
-            continue;
-        due[m] = d;
-        row_text(i, text[m], KNOT_BEAT_ARGS);
-        m++;
-    }
-
-    for (int i = 1; i < m; i++) {
-        const int64_t d = due[i];
-        char tmp[KNOT_BEAT_ARGS];
-
-        snprintf(tmp, sizeof tmp, "%s", text[i]);
-        int j = i;
-
-        while (j > 0 && due[j - 1] > d) {
-            due[j] = due[j - 1];
-            memmove(text[j], text[j - 1], KNOT_BEAT_ARGS);
-            j--;
-        }
-        due[j] = d;
-        snprintf(text[j], KNOT_BEAT_ARGS, "%s", tmp);
-    }
-    return m;
+    if (c >= '0' && c <= '9')
+        return (uint8_t)(c - '0');
+    if (c == ':')
+        return 10;
+    return CLOCK_DASH;
 }
 
-/* The schedule, one row per next firing as its wall-clock hour. The rows read
- * nearest first, so the line at the top is the one a person needs first, and
- * the big clock above it names the same hour the line does. A board with no
- * rows says so, centred in the list's own half. */
-static void draw_list(screen_t *s, int top, int bottom, int offset, bool fix)
+static void time_line(uint16_t *line, int width, int y)
 {
-    int64_t due[KNOT_BEAT_ENTRIES];
-    char text[KNOT_BEAT_ENTRIES][KNOT_BEAT_ARGS];
-    const int m = collect_rows(due, text, KNOT_BEAT_ENTRIES);
+    read_clock();
 
-    if (m == 0) {
-        const char *empty = "no schedule";
+    const uint16_t paper = screen_paper_rgb();
+    const uint16_t ink = screen_ink_rgb(g_hour < 0 ? INK_DIM : INK_TEXT);
 
-        if (knot_beat_refused()[0])
-            empty = "schedule error";
-        else if (knot_beat_count() > 0)
-            empty = fix ? "no upcoming" : "waiting for clock";
-        screen_center(s, top + (bottom - top) / 2, empty, INK_DIM);
+    for (int i = 0; i < width; i++)
+        line[i] = paper;
+
+    const int top = CLOCK_TIME_TOP;
+    const int dy = y - top;
+
+    if (dy < 0 || dy >= KNOT_CLOCK_DIGIT_H)
+        return;
+
+    char text[16];
+
+    if (g_hour < 0)
+        snprintf(text, sizeof text, "--:--");
+    else
+        snprintf(text, sizeof text, "%02d:%02d", g_hour, g_minute);
+
+    const int left = width - CLOCK_TIME_W - 12;
+    const int at = left > 0 ? left : 0;
+
+    for (int c = 0; c < 5; c++) {
+        const uint8_t glyph = digit_for(text[c]);
+        const uint8_t *row = knot_clock_digits[glyph][dy];
+
+        for (int x = 0; x < KNOT_CLOCK_DIGIT_W; x++) {
+            const int px = at + c * KNOT_CLOCK_DIGIT_W + x;
+
+            if (px < 0 || px >= width)
+                continue;
+            if (row[x / 8] & (0x80u >> (x % 8)))
+                line[px] = ink;
+        }
+    }
+}
+
+/* One pixel line of the companion. The mask is the boot mark's own table: the
+ * board introduces itself with the face it wears at rest. The star is butter,
+ * the body cream, and the two cheeks a small blush ellipse laid over the body.
+ * The eye and mouth holes are transparent in the artwork, so the paper shows
+ * through them. */
+static void mascot_line(uint16_t *line, int width, int y)
+{
+    const uint16_t paper = screen_paper_rgb();
+
+    for (int i = 0; i < width; i++)
+        line[i] = paper;
+
+    const int my = y - CLOCK_MASCOT_TOP;
+    const int mx = (width - CLOCK_MASCOT_W) / 2;
+
+    if (my < 0 || my >= CLOCK_MASCOT_H)
+        return;
+
+    const uint8_t *bits = knot_splash_logo[my];
+
+    for (int x = 0; x < CLOCK_MASCOT_W; x++) {
+        const int px = mx + x;
+
+        if (px < 0 || px >= width)
+            continue;
+        if (!(bits[x / 8] & (0x80u >> (x % 8))))
+            continue;
+
+        line[px] = my < 20 ? CLOCK_BUTTER : CLOCK_CREAM;
+    }
+
+    /* Two soft cheeks, a few pixels wide. They sit inside the body, so they
+     * are drawn after the mask rather than cut into it: a cheek is colour,
+     * not a hole. */
+    for (int cheek = 0; cheek < 2; cheek++) {
+        const int cx = mx + (cheek ? 86 : 42);
+        const int cy = CLOCK_MASCOT_TOP + 68;
+
+        if (y < cy - 4 || y > cy + 4)
+            continue;
+
+        const int dy = y - cy;
+        const int half = 5 - (dy < 0 ? -dy : dy) / 2;
+
+        for (int x = cx - half; x <= cx + half; x++)
+            if (x >= 0 && x < width)
+                line[x] = CLOCK_BLUSH;
+    }
+}
+
+/* The four tiny status icons the clock keeps in the corner: ear, mouth, link,
+ * page. They are the same facts the navigation row carries on every other
+ * page, at the size a watch face can afford. */
+static void draw_icons(screen_t *s, const knot_view_status_t *status)
+{
+    knot_state_view_t board;
+    screen_ink_t ink;
+
+    knot_state_read(&board);
+
+    screen_ink_t ear = INK_DIM;
+    if (board.input == KNOT_IN_HEARING || board.input == KNOT_IN_SETTLING)
+        ear = INK_ACCENT;
+    else if (board.input == KNOT_IN_ARMING)
+        ear = INK_TEXT;
+    screen_icon(s, 0, 0, board.input == KNOT_IN_HEARING ||
+                             board.input == KNOT_IN_SETTLING ||
+                             board.input == KNOT_IN_ARMING
+                                 ? KNOT_ICON_LISTENING
+                                 : KNOT_ICON_LISTENING_OFF,
+                ear);
+
+    screen_icon(s, 2, 0,
+                board.voice_on ? KNOT_ICON_SPEAKER : KNOT_ICON_SPEAKER_OFF,
+                board.output != KNOT_OUT_QUIET ? INK_ACCENT :
+                board.voice_on ? INK_TEXT : INK_DIM);
+
+    const bool ap = status && status->hint == KNOT_VIEW_HINT_SETUP;
+    const bool net = status && status->net_up;
+    screen_icon(s, 4, 0, ap ? KNOT_ICON_WIFI_AP
+                            : net ? KNOT_ICON_WIFI : KNOT_ICON_WIFI_OFF,
+                ap ? INK_ACCENT : net ? INK_TEXT : INK_DIM);
+
+    switch (knot_app_state(NULL)) {
+    case KNOT_APP_ON:
+        ink = INK_TEXT;
+        screen_icon(s, 6, 0, KNOT_ICON_HEALTH_OK, ink);
+        break;
+    case KNOT_APP_BUSY:
+    case KNOT_APP_STARTING:
+    case KNOT_APP_STOPPING:
+        screen_icon(s, 6, 0, KNOT_ICON_HEALTH_BUSY, INK_ACCENT);
+        break;
+    case KNOT_APP_FAULT:
+        screen_icon(s, 6, 0, KNOT_ICON_HEALTH_FAULT, INK_ERROR);
+        break;
+    default:
+        screen_icon(s, 6, 0, KNOT_ICON_HEALTH_OFF, INK_DIM);
+        break;
+    }
+}
+
+static void draw_next(screen_t *s, bool fix, int offset)
+{
+    const int row = g_rows - 5;
+    char line[KNOT_BEAT_ARGS + 32];
+
+    screen_clear_row(s, row, INK_PAPER);
+
+    if (knot_beat_refused()[0]) {
+        screen_center(s, row, "SCHEDULE ERROR", INK_ERROR);
         return;
     }
 
-    for (int i = 0; i < m && top <= bottom; i++, top++) {
-        char line[KNOT_BEAT_ARGS + 32];
-        char when[16];
+    const int at = nearest_row();
 
-        hm(due[i], offset, when, sizeof when);
-        snprintf(line, sizeof line, "%s  %s", when, text[i]);
-        screen_block(s, top, 1, line, strlen(line), INK_TEXT);
+    if (at < 0) {
+        screen_center(s, row, knot_beat_count() > 0 && !fix ? "WAITING FOR CLOCK"
+                                                            : "NO PLANS",
+                      INK_DIM);
+        return;
     }
+
+    if (!fix) {
+        screen_center(s, row, "WAITING FOR CLOCK", INK_DIM);
+        return;
+    }
+
+    int64_t local = knot_beat_next_due(at) + (int64_t)offset * 60;
+    int64_t secs = local % 86400;
+
+    if (secs < 0)
+        secs += 86400;
+
+    char text[KNOT_BEAT_ARGS];
+
+    row_text(at, text, sizeof text);
+    snprintf(line, sizeof line, "NEXT  %02d:%02d  %s", (int)(secs / 3600),
+             (int)(secs / 60 % 60), text);
+    screen_center(s, row, line, INK_TEXT);
 }
 
-/* The live hearing row: the sentence being recognised, in dim ink on the
- * bottom body row. The newest words stay when one row is not enough. A wait
- * note or a failure keeps the same row while a turn is busy. */
 static void draw_live(screen_t *s)
 {
+    const int row = g_rows - 3;
     const char *proc = view_note_line();
     const bool live = view_note_live();
     const bool strong = view_note_strong();
 
-    screen_clear_row(s, g_live_row, INK_PAPER);
+    screen_clear_row(s, row, INK_PAPER);
 
-    if (!proc || !proc[0])
-        proc = knot_chat_on() ? "Listening..." : NULL;
+    if (!proc || !proc[0]) {
+        if (knot_turn_busy())
+            proc = "BUSY";
+        else
+            proc = knot_chat_on() ? "Listening..." : NULL;
+    }
     if (!proc)
         return;
 
     size_t len = strlen(proc);
-    const int cols = screen_cols(s, g_live_row);
+    const int cols = screen_cols(s, row);
     size_t at = 0;
 
+    /* The newest words win when one row is not enough: the page is a glance,
+     * and the beginning of a long draft is the part a person already heard. */
     if (live) {
         while (at < len && screen_rows(proc + at, len - at, cols) > 1) {
             size_t n = screen_fit_row(proc + at, len - at, cols);
@@ -473,44 +377,72 @@ static void draw_live(screen_t *s)
         len -= at;
     }
 
-    screen_block(s, g_live_row, 1, proc + at, len, strong ? INK_TEXT : INK_DIM);
+    screen_block(s, row, 1, proc + at, len, strong ? INK_TEXT : INK_DIM);
 }
 
-/* Write the grid: the date above the clock, the schedule below it, and the
- * live row at the bottom of the body. The digits themselves are pixels, so
- * they are not part of the grid. */
+static void draw_hints(screen_t *s)
+{
+    const int row = g_rows - 2;
+    const bool chat = knot_chat_on();
+
+    screen_clear_row(s, row, INK_PAPER);
+
+    screen_icon(s, 6, row, KNOT_ICON_LISTENING, chat ? INK_ACCENT : INK_DIM);
+    screen_text(s, 8, row, "A TALK", 6, chat ? INK_ACCENT : INK_DIM);
+
+    const bool mouth = knot_mouth_speak();
+    screen_icon(s, 17, row, mouth ? KNOT_ICON_SPEAKER : KNOT_ICON_SPEAKER_OFF,
+                mouth ? INK_TEXT : INK_DIM);
+    screen_text(s, 19, row, "B MUTE", 6, mouth ? INK_TEXT : INK_DIM);
+}
+
+/* Write the text grid: the status icons, the date, the next event, the live
+ * hearing line and the two key hints. The hour and the companion are pixels and
+ * live in `band`. */
 static void draw(screen_t *s, const knot_view_status_t *status)
 {
-    (void)status;
+    screen_fill(s, INK_PAPER);
 
-    const int top = screen_main_top(s);
-    const int bottom = screen_main_bottom(s);
-
-    for (int r = top; r <= bottom; r++)
-        screen_clear_row(s, r, INK_PAPER);
+    draw_icons(s, status);
 
     int64_t epoch;
     const bool fix = knot_time_epoch(&epoch) && epoch > 0;
     const int offset = knot_local_offset();
+    char line[32];
 
-    paint_date(s, fix, epoch, offset);
-    draw_list(s, g_digit_bottom_row + 1, g_live_row - 1, offset, fix);
+    if (fix)
+        date_line(epoch, offset, line, sizeof line);
+    else
+        snprintf(line, sizeof line, "NO CLOCK");
 
+    const int cols = screen_cols(s, 4);
+    const int at = cols - (int)strlen(line);
+
+    if (at >= 0)
+        screen_text(s, at, 4, line, strlen(line), INK_DIM);
+    else
+        screen_center(s, 4, line, INK_DIM);
+
+    draw_next(s, fix, offset);
     draw_live(s);
+    draw_hints(s);
 }
 
-/* The digits are pixels; every other row is the grid, so the date, the list
- * and the live row all come from the text the draw step wrote. */
+/* Rows 1..3 are the hour; rows 5..13 are the companion. Everything else is the
+ * text grid. */
 static bool band(int row, int first, int lines, int px_width, uint16_t *px,
                  uint32_t *hash)
 {
-    if (row >= g_digit_top_row && row <= g_digit_bottom_row) {
-        read_clock();
+    const int top = screen_top(g_grid, row) + first;
 
-        const int y0 = screen_top(g_grid, row) + first;
-
+    if (row >= 1 && row <= 3) {
         for (int i = 0; i < lines; i++)
-            clock_line(px + i * px_width, px_width, y0 + i);
+            time_line(px + i * px_width, px_width, top + i);
+    } else if (row >= CLOCK_MASCOT_TOP / KNOT_FONT_CELL_H &&
+               row < (CLOCK_MASCOT_TOP + CLOCK_MASCOT_H + KNOT_FONT_CELL_H - 1) /
+                         KNOT_FONT_CELL_H) {
+        for (int i = 0; i < lines; i++)
+            mascot_line(px + i * px_width, px_width, top + i);
     } else {
         screen_render_lines(g_grid, row, first, lines, px);
     }
@@ -522,43 +454,18 @@ static bool band(int row, int first, int lines, int px_width, uint16_t *px,
 static void enter(screen_t *s)
 {
     g_grid = s;
+    g_rows = s->rows;
 
-    /* One cell everywhere: the digits are pixels, and the reading lists are a
-     * row each, so a page shows the whole schedule without scrolling. */
-    screen_zoom_foot(s, 1, 1, 1);
-    geometry();
-
+    /* The clock is the whole glass: no navigation row, no status row. The face
+     * draws its own four small facts and its own key hints. */
+    screen_zoom_foot(s, 0, 0, 1);
     screen_fill(s, INK_PAPER);
-}
-
-static void status(screen_t *s, const knot_view_status_t *st)
-{
-    (void)st;
-
-    /* An invited conversation takes the first slot; the schedule remains
-     * visible beside it whenever the row has room. */
-    int at = 0;
-
-    if (knot_chat_on())
-        at = view_status_next(s, at, view_status_text(s, at, "LISTEN", INK_TEXT));
-    else if (knot_turn_busy())
-        at = view_status_next(s, at, view_status_text(s, at, "BUSY", INK_ACCENT));
-
-    const int64_t due = nearest_due();
-
-    if (due > 0) {
-        char when[16];
-
-        hm(due, knot_local_offset(), when, sizeof when);
-        at = view_status_next(s, at, view_status_text(s, at, "NEXT", INK_ACCENT));
-        (void)view_status_text(s, at, when, INK_TEXT);
-    }
 }
 
 const view_face_t view_face_agenda = {
     .name = "agenda",
     .enter = enter,
     .draw = draw,
-    .status = status,
     .band = band,
+    .full = true,
 };
