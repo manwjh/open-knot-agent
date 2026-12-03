@@ -3,6 +3,13 @@
 All notable changes to this project are documented here. The project follows
 semantic versioning from the 0.6 line; the K10 is the reference board.
 
+## [Unreleased]
+
+### Changed
+
+- The project and repository are renamed to **open_muse_agent**. The core stays
+  `knot-core`, the board `knot-k10`, and the agent is still Knot.
+
 ## [0.6.2] - 2026-11-30
 
 ### Added

@@ -1,4 +1,4 @@
-# open-knot-agent
+# open_muse_agent
 
 > **TL;DR** - An agent core for embedded systems: a cloud model supplies the
 > intelligence, a non-blocking state machine is the loop, and internal flash is
