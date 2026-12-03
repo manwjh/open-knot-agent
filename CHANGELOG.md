@@ -3,6 +3,13 @@
 All notable changes to this project are documented here. The project follows
 semantic versioning from the 0.6 line; the K10 is the reference board.
 
+## [0.7.2] - 2026-12-03
+
+### Changed
+
+- Removed the dithered outer halo ring from the clock. The breath, blink, star
+  twinkle and three orbiters stay; the face is black around the companion.
+
 ## [0.7.1] - 2026-12-03
 
 ### Added

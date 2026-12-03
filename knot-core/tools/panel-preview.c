@@ -159,7 +159,21 @@ int main(int argc, char **argv)
         knot_mic_publish(&mic);
     }
 
-    if (strcmp(mode, "splash") == 0) {
+    if (strcmp(mode, "anim") == 0) {
+        /* A short strip of the clock's own animation: the real view, the real
+         * face, one frame every 50 ms. The file name carries the frame. */
+        knot_view_face_set("agenda");
+
+        for (int i = 0; i < 120; i++) {
+            char name[64];
+
+            knot_view_present();
+            snprintf(name, sizeof name, "build/anim-%03d.ppm", i);
+            write_ppm(name);
+            knot_host_clock_advance(50);
+        }
+        return 0;
+    } else if (strcmp(mode, "splash") == 0) {
         /* Leave the boot face up: this is the picture a cold boot draws before
          * the volume is mounted. */
     } else if (strcmp(mode, "clock") == 0 || strcmp(mode, "agenda") == 0) {

@@ -252,26 +252,6 @@ static void mascot_line(uint16_t *line, int width, int y)
     for (int i = 0; i < width; i++)
         line[i] = paper;
 
-    /* A slow ring of ice dots behind the body. It breathes with the companion
-     * and is sparse enough that the face stays black. */
-    const int radius = 76 + SINE[(g_now / 180u) & 31u] / 8;
-    const int dy = y - cy;
-
-    if (dy >= -radius - 2 && dy <= radius + 2) {
-        const int rlo = (radius - 1) * (radius - 1);
-        const int rhi = (radius + 2) * (radius + 2);
-
-        for (int x = 0; x < width; x++) {
-            const int dx = x - cx;
-            const int d2 = dx * dx + dy * dy;
-
-            if (d2 < rlo || d2 > rhi)
-                continue;
-            if (((x * 5 + y * 3 + (int)(g_now / 50u)) & 7) == 0)
-                line[x] = ice;
-        }
-    }
-
     /* Three small orbiters, one ice and two butter, on a 2.5 s circuit. */
     for (int k = 0; k < 3; k++) {
         const int ang = (int)((g_now / 80u + (uint32_t)k * 10u) & 31u);
