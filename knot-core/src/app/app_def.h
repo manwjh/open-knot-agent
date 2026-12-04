@@ -58,7 +58,11 @@ typedef struct knot_app_def {
     /* The lifecycle; NULL = always off. */
     knot_app_state_t (*state)(void);
 
-    /* A short, B short, B long. NULL = no-op. */
+    /* A short and B short, B long. The A short is the ear on every page: one
+     * press opens that page's voice input and the next closes it. The sink is
+     * the app's own - a turn, a translation, the meeting's take - so the
+     * callbacks differ, but no page may give A a different meaning. NULL means
+     * the page has no ear or no such step. */
     void (*key_a)(void);
     void (*key_b)(void);
     void (*stop)(void);

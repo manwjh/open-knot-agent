@@ -24,8 +24,8 @@
  *
  * When a meeting ends, its place is taken by a page of its own: a title, the
  * summary the model wrote (or a placeholder while it is being written), and a
- * fixed hint at the bottom naming the one gesture - a long B - that starts the
- * next meeting. Nothing is kept after the summary is shown. */
+ * fixed hint at the bottom naming the gestures - A, or a long B - that start
+ * the next meeting. Nothing is kept after the summary is shown. */
 
 static void clear_body(screen_t *s, int row)
 {
@@ -77,11 +77,11 @@ static size_t live_tail(const char *text, size_t len, int cols, int rows)
 
 /* The ended page: a meeting that has closed leaves its summary here, in place
  * of the minutes. One title line, the summary (or the placeholder while it is
- * still being written), and a fixed hint on the last body row naming the one
- * gesture that starts the next meeting. */
+ * still being written), and a fixed hint on the last body row naming the
+ * gestures that start the next meeting once the summary has landed. */
 static void draw_ended(screen_t *s, int body, int bottom)
 {
-    static const char hint[] = "hold B  next meeting";
+    static const char hint[] = "A or hold B  next meeting";
 
     /* The hint owns the last body row, so the summary never runs under it. */
     if (bottom >= body)

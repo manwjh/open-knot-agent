@@ -235,16 +235,19 @@ void knot_view_pairing_qr(const uint8_t *matrix, int side);
  * - a double is confirmed on the second release;
  * - a long is confirmed at its threshold, and its release does not also click.
  *
- * A's click opens or closes the voice chat, its double takes a photo, and its
- * long (800 ms) comes back to the conversation - except on the agent itself,
- * where there is no home to go to, so the same press opens the settings card.
- * On that card B's long press (2 s) hands the card to a PC (showing the USB
- * card on the way), and a press or long press of A - or a short press of B -
- * comes back to the agent. B's click interrupts the page that is up, its
- * double goes back one app, and its long (2 s) walks forward. B's double
- * window is 200 ms, not A's 300: its click is the interrupt, and an interrupt
- * that waits long enough to be a double is not one. The single action is late
- * by its own window because the board cannot know yet which gesture it is. */
+ * A's click is the ear on every page - it opens the page's voice input and the
+ * next click closes it; its double takes a photo on the agent, and its long
+ * (800 ms) comes back to the conversation - except on the agent itself, where
+ * there is no home to go to, so the same press opens the settings card. On that
+ * card B's long press (2 s) hands the card to a PC (showing the USB card on the
+ * way), and a press or long press of A - or a short press of B - comes back to
+ * the agent. B's click is the page's own control: it interrupts a turn, pauses
+ * a meeting or resumes a paused one, and toggles the mouth where that is the
+ * page's idle action. B's long (2 s) stops the page's work and leaves the page
+ * up. B's double window is 200 ms, not A's 300: its click is the interrupt, and
+ * an interrupt that waits long enough to be a double is not one. The single
+ * action is late by its own window because the board cannot know yet which
+ * gesture it is. */
 
 /* The three gestures a key press can be, as the state machine confirms them. */
 typedef enum {

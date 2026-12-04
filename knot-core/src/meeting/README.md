@@ -87,36 +87,45 @@ intake's closed-take path, not the live meeting line.
 
 ## 5. Start, pause and end
 
-Entering the meeting page leaves it idle. A short starts an idle or paused
-meeting; B short pauses and resumes. B long ends a meeting, but only when it is
-not recording - a meeting still on must be paused first, so a stray hold never
-deletes the room's words. Ending closes the folder, asks the model once for a
-one-screen summary, and then removes the folder. The ended meeting gets a page
-of its own - a title, the summary, and a hint naming B long as the gesture that
-starts the next meeting. Leaving the page pauses, never ends.
+Entering the meeting page resumes a paused meeting named by the state file; a
+fresh page is idle. A short is the ear: on an idle or paused page it opens
+(starts or resumes), on an open one it closes (pauses). B short is the page's
+own pause and resume. B long ends a meeting, but only when it is not recording -
+a meeting still on must be paused first, so a stray hold never deletes the
+room's words. Ending closes the folder, asks the model once for a one-screen
+summary, and then removes the folder. The ended meeting gets a page of its own -
+a title, the summary, and a hint naming A or B long as the gestures that start
+the next meeting, once the summary has landed. While the summary is still being
+written a start is refused, so the page is not cleared under it. Leaving the
+page pauses, never ends.
 
-- entering the meeting page leaves it idle, and the status word is `IDLE`;
-- A short starts an idle meeting and resumes a paused one; on an open meeting it
-  does nothing;
+- entering the page resumes a paused meeting; a fresh page is idle;
+- A short opens the ear: an idle page starts, a paused one resumes, and an open
+  meeting pauses. A never ends the meeting;
 - B short pauses an open meeting and resumes a paused one; an idle page has
-  nothing for it (A short is the start);
+  nothing for it (A short opens it);
 - B long ends the meeting and leaves the ended page, which shows the summary
   (`WRITING` while it is owed, `SUMMARY` once it lands) and then removes the
   folder - but only from the idle/paused state, never while recording;
-- B long on the ended page starts the next meeting;
+- on the ended page A short or B long starts the next meeting once the summary
+  has landed; while it is still being written both are refused;
 - leaving the page pauses it;
 - a cable `meeting_off` ends the folder, recording or paused.
 
 | Face | Request |
 | --- | --- |
 | A short, idle or paused meeting page | start or resume (`knot_app_meeting_start`) |
-| A short, open meeting | nothing |
+| A short, open meeting | pause (`knot_meeting_pause`) |
+| A short, ended page, summary writing | refused, page left alone |
+| A short, ended page, summary landed | start the next meeting (`knot_app_meeting_start`) |
 | B short, open meeting | pause (`knot_meeting_pause`) |
 | B short, paused meeting page | resume (`knot_app_meeting_start`) |
-| B short, idle meeting page | nothing (A short starts) |
+| B short, idle meeting page | nothing (A short opens it) |
+| B short, ended page | nothing |
 | B long, open meeting | nothing (pause first) |
 | B long, paused meeting page | end and summarize (`knot_app_meeting_stop`) |
-| B long, ended page | start the next meeting (`knot_app_meeting_start`) |
+| B long, ended page, summary landed | start the next meeting (`knot_app_meeting_start`) |
+| B long, ended page, summary writing | refused, page left alone |
 | page control | `POST /api/meeting` with `start`, `stop` or `toggle` |
 | page switch | `/api/app`, or leaving the page, pauses it |
 | Knot Link | `meeting` frame with `on`, `off`, `toggle` or `status` |

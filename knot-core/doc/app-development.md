@@ -152,7 +152,7 @@ time:
 | `enter` | `int (*)(void)` | enter the page; 0 in, -1 refused |
 | `poll` | `bool (*)(void)` | one step of the page's own work; true = mid-transition |
 | `state` | `knot_app_state_t (*)(void)` | the lifecycle; `NULL` = always off |
-| `key_a` / `key_b` | `void (*)(void)` | A short / B short |
+| `key_a` / `key_b` | `void (*)(void)` | A short is the ear (open, then close, the page's voice input) / B short is the page's control |
 | `stop` | `void (*)(void)` | B long — stop without leaving |
 | `post` | `void (*)(void)` | the app's own visual step after the face switch |
 | `boot` | `bool (*)(void)` | true = the service survived power and it is the page |

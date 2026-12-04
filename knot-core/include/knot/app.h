@@ -70,9 +70,10 @@ bool knot_app_is_agenda(void);
 bool knot_app_runs_turn(void);
 
 /* Enter it. 0 when that page is current afterwards, -1 when the name is not an
- * app or the page could not be entered. The meeting page comes up idle: the
- * folder opens on `knot_app_meeting_start`, not on entering the page. `why` is
- * the reason of the last refusal, empty after a page that did open. */
+ * app or the page could not be entered. A fresh meeting page comes up idle; a
+ * paused meeting resumes on entry, and a new folder opens on
+ * `knot_app_meeting_start`, not on entering the page. `why` is the reason of
+ * the last refusal, empty after a page that did open. */
 int knot_app_set(const char *name);
 const char *knot_app_why(void);
 
@@ -164,21 +165,24 @@ int knot_app_request(const char *name);
 void knot_app_poll(void);
 
 /* The meeting's control, shared by the page, the link and the key. Start enters
- * the meeting page and opens its folder; entering the page alone leaves it
- * idle. Stop closes the folder but leaves the page up. Both are requests: the
- * loop acts on them on a later step. `toggle` is the cable's single word for
- * the same pair. 0 when the request was accepted, -1 when the name is not an
- * app. */
+ * the meeting page and opens its folder; entering the page alone opens no new
+ * meeting, and a paused one is resumed. A start is refused while the ended
+ * page's summary is still being written, so the page is not cleared under it.
+ * Stop closes the folder but leaves the page up. Both are requests: the loop
+ * acts on them on a later step. `toggle` is the cable's single word for the
+ * same pair. 0 when the request was accepted, -1 when the name is not an app or
+ * the summary is still owed. */
 int knot_app_meeting_start(void);
 int knot_app_meeting_stop(void);
 int knot_app_meeting_toggle(void);
 bool knot_app_meeting_stopping(void);
 
 /* A short press of the chat key A, and a short press of the menu key B,
- * dispatched to the page that is up. Each app carries its own two handlers in
- * its descriptor; a page without one does nothing on that key. A layer in
- * front - a canvas board or the setup card - is closed by the view before
- * either is called. */
+ * dispatched to the page that is up. A is the ear: each app opens or closes its
+ * own voice input and gives the key no other meaning. B is the page's own
+ * control. Each app carries both handlers in its descriptor; a page without
+ * one does nothing on that key. A layer in front - a canvas board or the setup
+ * card - is closed by the view before either is called. */
 void knot_app_key_a(void);
 void knot_app_key_b(void);
 

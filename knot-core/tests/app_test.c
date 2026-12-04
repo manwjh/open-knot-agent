@@ -2,9 +2,9 @@
  *
  * Translate is a two-way conversation: the person's own language is A, the
  * other language is B, and each sentence is translated into the other side.
- * The meeting page comes up idle; a start is what opens the folder. Neither
- * one becomes a question, and a turn that is inside a tool is not torn up to
- * make the page change. */
+ * A fresh meeting page comes up idle and a start opens the folder; a paused
+ * meeting resumes on entry. Neither one becomes a question, and a turn that is
+ * inside a tool is not torn up to make the page change. */
 
 #include "canvas/board.h"
 #include "canvas/screentool.h"
@@ -71,8 +71,8 @@ static int app_settle(const char *name)
     return strcmp(knot_app_name(), name) == 0 ? 0 : -1;
 }
 
-/* The page and the folder. Entering the page leaves it idle; this is the
- * start, taken by the loop the way a key would take it. */
+/* The page and the folder. A fresh page is idle; this is the start, taken by
+ * the loop the way a key would take it. */
 static int meeting_start(void)
 {
     if (knot_app_meeting_start() != 0)
@@ -84,6 +84,18 @@ static int meeting_start(void)
     return knot_meeting_on() && strcmp(knot_app_name(), "meeting") == 0 ? 0 : -1;
 }
 
+/* The ended page will not start over until its summary lands. A test meeting
+ * with no lines settles on the first poll; one with a line asks the fixture
+ * and settles within a few polls. */
+static void meeting_settle_summary(void)
+{
+    for (int i = 0; i < 4000 && !knot_meeting_summary_ready(); i++) {
+        knot_meeting_poll();
+        if (!knot_meeting_summary_ready())
+            usleep(500);
+    }
+}
+
 /* Leave a meeting for real: stop it first, so the state file is cleared and a
  * later page entry does not resume a meeting this test meant to end. */
 static void meeting_teardown(void)
@@ -91,6 +103,7 @@ static void meeting_teardown(void)
     (void)knot_app_meeting_stop();
     for (int i = 0; i < 800 && knot_meeting_on(); i++)
         knot_app_poll();
+    meeting_settle_summary();
     (void)app_settle("tui");
 }
 
@@ -616,9 +629,9 @@ static void a_key_waits_for_the_loop(void)
     meeting_teardown();
 }
 
-/* On the meeting page, A short and B short start an idle meeting, and once it
- * is open they pause and resume it. Neither stops - only B long (the app's
- * stop) or the cable's `off` frame ends the meeting. */
+/* On the meeting page, A short is the ear - it opens a take and closes an open
+ * one into a pause - and B short is the page's own pause/resume. Neither stops:
+ * only B long (the app's stop) or the cable's `off` frame ends the meeting. */
 static void a_meeting_key_pauses(void)
 {
     static const char *const off = "{\"t\":\"meeting\",\"v\":\"off\"}";
@@ -638,6 +651,16 @@ static void a_meeting_key_pauses(void)
     probe("A short opens the meeting", knot_meeting_on());
     probe("A short does not open the chat", !knot_chat_on());
 
+    /* The same key closes the ear: the take pauses, the folder stays. */
+    chat_press_once();
+    knot_app_poll();
+    probe("A short on the open meeting pauses it",
+          !knot_meeting_on() && knot_meeting_paused());
+
+    chat_press_once();
+    knot_app_poll();
+    probe("A short again resumes the paused meeting", knot_meeting_on());
+
     menu_tap();
     knot_app_poll();
     probe("B short on the open meeting pauses it",
@@ -646,11 +669,6 @@ static void a_meeting_key_pauses(void)
     menu_tap();
     knot_app_poll();
     probe("B short again resumes the meeting", knot_meeting_on());
-
-    /* A short is the start/resume key: on an open meeting it does nothing. */
-    chat_press_once();
-    knot_app_poll();
-    probe("A short on the open meeting does nothing", knot_meeting_on());
 
     /* B long on a recording meeting does nothing either: only the non-recording
      * states end. */
@@ -670,16 +688,27 @@ static void a_meeting_key_pauses(void)
     probe("the meeting page stays up",
           strcmp(knot_app_name(), "meeting") == 0);
 
-    /* Re-open it for the cable: the link's off frame ends a recording meeting
-     * too, because the cable is a different control. */
-    knot_app_meeting_start();
+    /* The summary is the page's last words: until it lands, the ear refuses to
+     * open rather than clearing the page under the reader. An empty meeting has
+     * no words, so the loop's first poll settles it at once. */
+    chat_press_once();
     knot_app_poll();
-    probe("the meeting is open for the link", knot_meeting_on());
+    probe("A short before the summary is refused",
+          !knot_meeting_on() && knot_app_why()[0] != '\0');
+    meeting_settle_summary();
+    probe("the summary has landed", knot_meeting_summary_ready());
+
+    /* The ear opens the next meeting now that the page is settled, and the
+     * link's off frame ends a recording meeting too. */
+    chat_press_once();
+    knot_app_poll();
+    probe("A short starts the next meeting after the summary", knot_meeting_on());
 
     knot_wire_feed(off, strlen(off));
     knot_app_poll();
     probe("the link's off frame closes it", !knot_meeting_on());
     probe("a closed meeting is not paused", !knot_meeting_paused());
+    meeting_settle_summary();
 
     knot_wire_feed(on, strlen(on));
     knot_app_poll();
@@ -691,11 +720,14 @@ static void a_meeting_key_pauses(void)
     knot_app_poll();
     probe("the link's off frame closes it again", !knot_meeting_on());
 
+    meeting_settle_summary();
     (void)app_settle("tui");
 }
 
-/* The ended page is a state of its own: B long there starts the next meeting,
- * the same gesture that ended the last one. */
+/* The ended page is a state of its own: once its summary has landed, A short or
+ * B long starts the next meeting, the same gestures that closed it. While the
+ * summary is still being written a start is refused and the page is left
+ * alone. */
 static void long_b_on_the_ended_page_starts_the_next(void)
 {
     knot_core.state = KNOT_STATE_IDLE;
@@ -719,6 +751,11 @@ static void long_b_on_the_ended_page_starts_the_next(void)
     knot_app_poll();
     probe("ended: B long on the paused meeting ends it",
           !knot_meeting_on() && knot_meeting_ended());
+
+    /* The summary is owed: no gesture may clear the page before it lands. */
+    probe("ended: a start waits for the summary", knot_app_meeting_start() != 0);
+    meeting_settle_summary();
+    probe("ended: the summary has landed", knot_meeting_summary_ready());
 
     /* B long again on the ended page starts the next meeting. */
     menu_hold();
@@ -785,6 +822,7 @@ static void a_state_language_is_one_line(void)
     probe("state: a closing meeting is stopping or off",
           state == KNOT_APP_STOPPING || state == KNOT_APP_OFF);
 
+    meeting_settle_summary();
     (void)app_settle("tui");
 }
 
@@ -1032,11 +1070,11 @@ static void a_declaration_is_a_reading(void)
 }
 
 
-/* A short press of A is the conversation key: on the agent page it opens and
- * closes the voice chat, and a page that owns the microphone refuses it. A
- * short press of B has one meaning per page: with nothing in flight it is a
- * no-op, and a turn or a sentence in flight is interrupted on the release. */
-static void a_short_key_is_a_conversation_key(void)
+/* A short press of A is the ear on every page: the agent and the clock open
+ * and close the voice chat, translate opens and confirms its own sentence, and
+ * the meeting opens and pauses its take. A short press of B has one meaning per
+ * page, and a turn or a sentence in flight is interrupted on the release. */
+static void a_short_key_is_the_ear(void)
 {
     knot_mic_view_t mic;
     int16_t quiet[KNOT_AUDIO_FRAME];
@@ -1121,6 +1159,23 @@ static void a_short_key_is_a_conversation_key(void)
           knot_mouth_speak());
     probe("and leaves the translate page up",
           strcmp(knot_app_name(), "translate") == 0);
+
+    /* The meeting page keeps the same semantic over its own sink: A opens the
+     * take and the next A closes it into a pause, the folder staying put. */
+    knot_core.state = KNOT_STATE_IDLE;
+    knot_core.has_question = false;
+    probe("the meeting page opens for the ear test", app_settle("meeting") == 0);
+    chat_press_once();
+    knot_app_poll();
+    probe("A short opens the meeting take", knot_meeting_on());
+    chat_press_once();
+    knot_app_poll();
+    probe("A short closes it into a pause",
+          !knot_meeting_on() && knot_meeting_paused());
+    chat_press_once();
+    knot_app_poll();
+    probe("A short resumes the paused meeting", knot_meeting_on());
+    meeting_teardown();
 
     (void)app_settle("tui");
     knot_host_mic_attach(false);
@@ -1756,7 +1811,7 @@ int main(void)
     a_menu_key_holds_to_switch();
     a_meeting_key_pauses();
     long_b_on_the_ended_page_starts_the_next();
-    a_short_key_is_a_conversation_key();
+    a_short_key_is_the_ear();
     agent_b_is_the_mouth_when_idle();
     the_canvas_a_key_engages_a_cold_page();
     the_canvas_model_draws_a_shape_no_rule_names();

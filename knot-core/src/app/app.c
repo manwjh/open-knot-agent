@@ -500,6 +500,10 @@ int knot_app_request(const char *name)
     return 0;
 }
 
+/* The A key is the ear on every page, so this dispatch is the one place the
+ * contract is kept: each app's handler opens or closes its own voice input and
+ * does nothing else. The B key is the page's own control, and the long B is its
+ * stop. */
 void knot_app_key_a(void)
 {
     if (APP_DEFS[g_cur].key_a)

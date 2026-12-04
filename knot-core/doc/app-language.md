@@ -8,14 +8,16 @@ status: active
 
 > **TL;DR** — The glass is a navigation row, a main area and a status row. The navigation row is
 > global; the status row is each page's own. Every app reports one lifecycle. Every app declares
-> the modules it may occupy; exclusive claims are enforced and named. A short opens the voice
-> chat or stops capture and confirms its joined input, except on the meeting page, where it starts an idle meeting and resumes a
-> paused one. A double takes a photo into the conversation and A long comes back to it.
-> B short interrupts the page that is up, except on the meeting page, where it pauses an open
-> meeting and resumes a paused one. On the agent or the clock with nothing in flight, B short is
-> the mouth's switch: answers spoken or text. B long stops the app that is up - on the meeting
-> page it ends the meeting (from the idle or paused state, never while recording) and writes its summary;
-> the pages themselves are reached by voice.
+> the modules it may occupy; exclusive claims are enforced and named. A short is the ear on every
+> page: it opens the page's voice input and the next press closes it - the chat on the agent and the
+> clock, translate's own sentence, the meeting's take. A double takes a photo into the conversation
+> and A long comes back to it.
+> B short is the page's own control: it interrupts the page that is up, and on the meeting page it
+> pauses an open meeting and resumes a paused one. On the agent or the clock with nothing in flight,
+> B short is the mouth's switch: answers spoken or text. B long stops the app that is up - on the
+> meeting page it ends the meeting (from the idle or paused state, never while recording) and writes
+> its summary; the same long press (or A) starts the next meeting once that summary has landed. The
+> pages themselves are reached by voice.
 
 ## 1. Scope
 
@@ -116,13 +118,13 @@ line - `voice` or `typed` - rather than asking a reader to learn an ink.
 
 ### 2.4 Keys
 
-**A short** on the meeting page starts or resumes the meeting: an idle page opens the folder and a
-paused one resumes; an open meeting has nothing for it. On every other screen it is the conversation
-key: the press opens the voice chat, and the next press stops capture and confirms the joined
-input. On the agent page listening starts and the status row says `LISTEN`; once the room has held
-speech and gone quiet, the VAD closes the ear on its own, and the A key is the explicit end for a
-sentence the VAD never opened. Translate owns the same gesture: A opens its ear and the next A
-confirms there.
+**A short** is the ear on every page: the press opens the page's voice input and the next press closes
+it. On the agent and the clock the input is the voice chat - the press opens it and listening starts
+(the status row says `LISTEN`), and the next press stops capture and confirms the joined input. Once
+the room has held speech and gone quiet, the VAD closes the ear on its own, and the A key is the
+explicit end for a sentence the VAD never opened. Translate owns the same gesture for its own input,
+and the canvas engages its voice for exactly one instruction. The meeting opens an idle or paused one
+and pauses a recording one: the folder stays either way, and A never ends it.
 
 **A double** (a second press inside 300 ms) is the photo key: the board takes one picture, stores
 it on the TF card under `photos/` with the panel's raw copy beside the JPEG, inserts a
@@ -153,7 +155,7 @@ navigation rules above describe every other page.
 | --- | --- |
 | agent | interrupt the current turn, if any; with nothing in flight, toggle the mouth (answers spoken or text) |
 | translate | interrupt the current translation, if any; the page keeps listening |
-| meeting | pause an open meeting; resume a paused one. An idle page has nothing for it (A short starts) |
+| meeting | pause an open meeting; resume a paused one. An idle page has nothing for it (A short opens it) |
 | setup card | close the card, back to the page underneath |
 | canvas | close the picture, back to the caller |
 | agenda / clock | interrupt the invited turn, if any; with nothing in flight, toggle the mouth |
@@ -166,7 +168,8 @@ navigation rules above describe every other page.
 - B double (a second press inside 200 ms) is reserved; no page acts on it today.
 - B long (2 seconds) stops the app that is up, the page staying up. On the meeting page it ends
   the meeting - from the idle or paused state, never while recording - and leaves the ended page,
-  where the same long press starts the next meeting.
+  where the same long press (or A) starts the next meeting once the summary has landed. While the
+  summary is still being written, a start is refused and the page is left alone.
 - Every key waits its own double window before a single acts: 300 ms for A, 200 ms for B. B's is
   shorter because its single press is the interrupt, or the mouth switch when the agent is idle.
 - The pages themselves are reached by voice - "open the meeting", "switch to the clock" - not by
@@ -182,8 +185,8 @@ navigation rules above describe every other page.
   `KNOT_BOARD_PANEL_HEIGHT - 2 * KNOT_FONT_CELL_H`; the normalized 0..1000 drawing coordinates do
   not change. The navigation and status rows stay visible.
 - **Leaving it**: the page switch (`away`) returns to the agent page with the picture behind;
-  `clear` empties the shapes and keeps the layer where it is. A key closes the layer without a tool
-  call.
+  `clear` empties the shapes and keeps the layer where it is. B short closes the layer without a
+  tool call, and A opens the ear over it.
 
 
 ## 3. States

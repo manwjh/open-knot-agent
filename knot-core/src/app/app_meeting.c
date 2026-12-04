@@ -11,9 +11,10 @@
  * meeting that is open first pauses it - the last sentence is flushed, but the
  * folder and its state file stay so re-entering resumes it - so the page switch
  * waits a step or two. A stop from B long or the cable finalizes instead, and
- * that is the only end: A short and B short pause and resume, they never stop.
- * The flags below hold that in-flight state, and they are why this app carries
- * the callbacks it does. */
+ * that is the only end: A short is the ear - it opens an idle or paused meeting
+ * and closes an open one - and B short is the page's own pause/resume. Neither
+ * short press stops. The flags below hold that in-flight state, and they are
+ * why this app carries the callbacks it does. */
 
 static bool g_meeting_arm;       /* a start asked the loop to open the folder */
 static bool g_meeting_stopping;  /* a stop is closing the folder */
@@ -41,6 +42,17 @@ int knot_app_meeting_start(void)
     if (!knot_settings_asr_enabled()) {
         knot_app_refuse("the ASR service is not configured or unavailable");
         knot_state_refuse("the ASR service is not configured or unavailable");
+        return -1;
+    }
+
+    /* The ended page is still showing the summary it owes. Starting under it
+     * would clear the page and abandon the write, so the page is left alone
+     * until the summary has landed - whether the request came from A, from B
+     * long or from the cable. The summary page is the one thing a key cannot
+     * interrupt: it is the meeting's only remaining words. */
+    if (knot_meeting_ended() && !knot_meeting_summary_ready()) {
+        knot_app_refuse("the meeting summary is still being written");
+        knot_state_refuse("the meeting summary is still being written");
         return -1;
     }
 
@@ -92,14 +104,17 @@ bool knot_app_meeting_stopping(void)
     return g_meeting_stopping;
 }
 
-/* A short is the start/resume key: it acts only when nothing is recording, and
- * it never ends. An idle page opens a folder; a paused one resumes. */
+/* A short is the ear, the same gesture every page carries: a closed ear opens
+ * (an idle page opens a folder, a paused one resumes) and an open ear closes
+ * into a pause. The meeting keeps its folder either way; A never ends it. */
 void app_meeting_key_a(void)
 {
     if (g_meeting_stopping || g_meeting_pausing || knot_meeting_settling())
         return;
 
-    if (!knot_meeting_on())
+    if (knot_meeting_on())
+        g_meeting_pausing = true;
+    else
         (void)knot_app_meeting_start();
 }
 
@@ -243,9 +258,9 @@ knot_app_state_t app_meeting_state(void)
 
 void app_meeting_stop(void)
 {
-    /* B long on the ended page starts the next meeting: the summary has been
-     * read (or is still owed), and the same gesture that ended the last one
-     * opens the next. */
+    /* B long on the ended page starts the next meeting once the summary has
+     * landed; while it is still being written the start is refused, so the
+     * page is not cleared under the reader. */
     if (!knot_meeting_on() && knot_meeting_ended()) {
         (void)knot_app_meeting_start();
         return;

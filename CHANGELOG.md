@@ -3,6 +3,18 @@
 All notable changes to this project are documented here. The project follows
 semantic versioning from the 0.6 line; the K10 is the reference board.
 
+## [Unreleased]
+
+### Changed
+
+- A short is the ear on every page, the meeting page included: a closed ear
+  starts or resumes the take, and an open one pauses it. A never ends a
+  meeting - only B long does. B short stays the meeting page's own pause and
+  resume.
+- The ended page now names A or B long as the gestures that start the next
+  meeting, and refuses both until its summary has landed, so the page is not
+  cleared while the summary is still being written.
+
 ## [0.7.2] - 2026-12-03
 
 ### Changed

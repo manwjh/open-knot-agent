@@ -137,13 +137,16 @@ without a handler for any of them still has a working link.
 | `mic` | core → app | `listening`, `recording <path>`, or `off` | the microphone changed state; never a reply |
 | `play` | core → app | `playing <path>` or `stopped` | the speaker changed state; with `voice.save` on, the TTS answer is `/voice/play/tts.wav`, a path like any other, and is never the reply itself |
 
-`meeting` `start` enters the meeting page and opens its folder. Entering the
-page alone leaves it idle, and the status word is `IDLE` until a start. `stop`
-closes the folder but leaves the page up, so the same key can start again,
-with the rows it drew still readable. `toggle` is the single-press meaning.
-The page's own control is pause and resume once a meeting is open, and start
-when the page is idle; leaving the page is what stops the meeting from the
-panel or the web face. The row is an answer to the request, not a promise
+`meeting` `start` enters the meeting page and opens its folder. A fresh page
+comes up idle, and a paused meeting resumes on entry; the status word is
+`IDLE` until a start when there is nothing to resume. `stop` closes the folder
+but leaves the page up, so the same key can start again, with the rows it drew
+still readable. `toggle` is the single-press meaning. The page's A key opens
+the ear (start or resume) and closes it (pause); B short is the same
+pause/resume. A start is refused while the ended page's summary is still being
+written, so the page is not cleared under it. Leaving the page pauses rather
+than ends - the folder and its state file stay for the next entry - and only
+`stop` closes the folder. The row is an answer to the request, not a promise
 that the folder is already open or closed:
 the loop owns the page, so a caller that needs that fact asks `meeting` again
 (or reads `/api/app` from the page).

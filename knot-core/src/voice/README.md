@@ -115,10 +115,10 @@ interrupted is restored in either case.
 The panel's A key is wired to this state: a short press calls
 `knot_chat_toggle`, and the interrupt that used to sit on A is now the short
 press of B (routed through `knot_app_key_b`: the agent cancels the turn, and
-translate's own B key arms the spoken translation). On the
-meeting page the short presses are that page's own: A and B start, pause or
-resume, and B long ends the meeting. The ear is also armed by
-`voice hear` and by `asr.on`; `knot_chat_set`
+translate's own B key arms the spoken translation). The meeting page keeps the
+same A semantic over its own sink: an open take pauses, a closed one starts or
+resumes, and only B long ends the meeting. B short there is the page's pause and
+resume. The ear is also armed by `voice hear` and by `asr.on`; `knot_chat_set`
 remains the callable form of the same slot, and the tests drive it directly as
 well as through a key.
 

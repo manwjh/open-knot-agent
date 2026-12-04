@@ -321,9 +321,11 @@ static knot_tool_rc_t read_profile(void)
      * about the hardware pays one call instead. */
     static const char FACTS[] =
         "panel 240x320 portrait, USB-C at the top; backlight on XL9535 P00; "
-        "two keys on the expander: A is the chat key (a press opens or closes "
-        "the voice conversation, a double press takes a photo into it), B walks "
-        "the faces forward\n"
+        "two keys on the expander: A is the ear key (a press opens or closes "
+        "the page's voice input; on the meeting page it starts or resumes a "
+        "take and pauses an open one; a double press takes a photo on the "
+        "agent page), B is the page key (a short press controls the page, a "
+        "long press stops it)\n"
         "sound ES7243E mic ADC and NS4168 amplifier on one I2S; the amplifier "
         "has no software mute, so the board speaks or listens\n"
         "camera GC2145, 2 MP, 80 degrees, above the panel; `look` takes a QVGA "

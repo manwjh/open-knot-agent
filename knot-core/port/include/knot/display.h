@@ -20,20 +20,20 @@ typedef struct {
 /* The keys the board ships with, as one bit per key. Which pin is "next" is the
  * driver's business: above this line a key is what it means, not where it is.
  *
- * `KNOT_KEY_CHAT` is the A key on the K10 and keeps its historical name. A
- * short press is the conversation key: it opens the voice chat, and the next
- * press closes it. A double press takes a photo into the conversation, and a
- * long press comes back to it. On the meeting page the short press starts an
- * idle meeting and pauses or resumes an open one. Translate owns the
- * microphone and refuses the short press, and says why in the log.
+ * `KNOT_KEY_CHAT` is the A key on the K10 and keeps its historical name. On
+ * every page a short press is the ear: it opens that page's voice input, and
+ * the next press closes it - the chat on the agent and the clock, translate's
+ * own sentence, the meeting's take. On the meeting page a closed ear starts an
+ * idle meeting or resumes a paused one, and an open ear pauses it. A double
+ * press takes a photo into the conversation (on the agent page), and a long
+ * press (800 ms) comes back to the agent.
  * `KNOT_KEY_PREV` and `KNOT_KEY_NEXT` are the menu keys: a short press of
  * `KNOT_KEY_NEXT` interrupts the page that is up - the setup card or the canvas
  * in front is closed first, and otherwise the agent cancels its turn and
  * translate drops the sentence in flight. On the meeting page that short press
- * starts an idle meeting, and pauses or resumes one once it is open.
- * A double press of
- * `KNOT_KEY_NEXT` goes back one face, and holding one for two seconds walks
- * them forward (`KNOT_KEY_NEXT`) or back (`KNOT_KEY_PREV`). A short press of
+ * pauses a take or resumes a paused one; only its long press ends the meeting.
+ * A double press of `KNOT_KEY_NEXT` is reserved, and holding it for two seconds
+ * stops the page's work, the page staying up. A short press of
  * `KNOT_KEY_PREV` is reserved. A board with one spare key walks forward alone.
  * One with three keeps `KNOT_KEY_OK` as a spare, acting on the press when a face
  * gives it a job. */
